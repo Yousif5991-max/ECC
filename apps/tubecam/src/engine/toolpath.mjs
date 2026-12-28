@@ -33,8 +33,36 @@ export function offsetLeft(points, distance, period = 0) {
   });
 }
 
-/** Lead-in from the waste, once round, then past the start by `overcut`. */
-function addLeads(contour, period, lead, overcut) {
+/** Signed area of a closed (s, x) contour. Positive for anticlockwise loops. */
+function signedArea(points) {
+  let sum = 0;
+  for (let i = 0; i < points.length; i++) {
+    const p = points[i];
+    const q = points[(i + 1) % points.length];
+    sum += p.s * q.x - q.s * p.x;
+  }
+  return sum / 2;
+}
+
+/** True when offsetLeft inverted or collapsed a closed contour. */
+function isCollapsed(before, after) {
+  if (after.length < 3) return true;
+  const a0 = signedArea(before);
+  const a1 = signedArea(after);
+  if (Math.abs(a1) < 1e-3 || Math.sign(a1) !== Math.sign(a0)) return true;
+  let minS = Infinity, maxS = -Infinity, minX = Infinity, maxX = -Infinity;
+  for (const p of after) {
+    if (!Number.isFinite(p.s) || !Number.isFinite(p.x)) return true;
+    if (p.s < minS) minS = p.s;
+    if (p.s > maxS) maxS = p.s;
+    if (p.x < minX) minX = p.x;
+    if (p.x > maxX) maxX = p.x;
+  }
+  return maxS - minS < 1e-3 && maxX - minX < 1e-3;
+}
+
+/** Lead-in from the waste, once round, past the start by `overcut`, then optional `leadOut` into waste. */
+function addLeads(contour, period, lead, overcut, leadOut = 0) {
   const [p0, p1] = contour;
   const len = Math.hypot(p1.x - p0.x, p1.s - p0.s) || 1;
   const pierce = {
@@ -51,6 +79,16 @@ function addLeads(contour, period, lead, overcut) {
     const t = Math.min(1, left / d);
     path.push({ s: a.s + (b.s - a.s) * t + period, x: a.x + (b.x - a.x) * t });
     left -= d;
+  }
+  if (leadOut > 1e-6 && path.length >= 2) {
+    const prev = path[path.length - 2];
+    const end = path[path.length - 1];
+    const elen = Math.hypot(end.x - prev.x, end.s - prev.s) || 1;
+    // Perpendicular left of travel moves back into the waste side.
+    path.push({
+      s: end.s + ((end.x - prev.x) / elen) * leadOut,
+      x: end.x - ((end.s - prev.s) / elen) * leadOut,
+    });
   }
   return path;
 }
@@ -153,7 +191,7 @@ export function buildCuts(job, machine, process, profile) {
       const period = side === 'left' ? profile.perimeter : -profile.perimeter;
       const contour = endContour(profile, depth, side, length);
       cut.contour = contour;
-      cut.path = addLeads(offsetLeft(contour, half, period), period, machine.leadIn, machine.overcut);
+      cut.path = addLeads(offsetLeft(contour, half, period), period, machine.leadIn, machine.overcut, machine.leadOut ?? 0);
       cut.x = side === 'left' ? 0 : length;
     }
     cuts.push(cut);
@@ -174,8 +212,14 @@ export function buildCuts(job, machine, process, profile) {
       if (narrow <= process.kerf * 1.2) {
         cut.error = 'smaller-than-kerf';
       } else {
-        const lead = Math.min(machine.leadIn, narrow / 2 - half);
-        cut.path = addLeads(offsetLeft(points, half), 0, lead, Math.min(machine.overcut, narrow / 2));
+        const offset = offsetLeft(points, half);
+        if (isCollapsed(points, offset)) {
+          cut.error = 'kerf-collapse';
+        } else {
+          const lead = Math.min(machine.leadIn, narrow / 2 - half);
+          const leadOut = Math.min(machine.leadOut ?? 0, Math.max(0, narrow / 2 - half));
+          cut.path = addLeads(offset, 0, lead, Math.min(machine.overcut, narrow / 2), leadOut);
+        }
       }
       cuts.push(cut);
     });
@@ -204,8 +248,16 @@ function orderCuts(cuts, machine, profile) {
     const start = { ...cut.path[0] };
     const shift = wrapS(profile, start.s) - start.s;
     let positions = toMachine(profile, cut.path.map(p => ({ s: p.s + shift, x: p.x })));
-    const turns = Math.round((lastA - positions[0].a) / 360) * 360;
-    positions = positions.map(p => ({ ...p, a: p.a + turns }));
+    let turns = Math.round((lastA - positions[0].a) / 360) * 360;
+    let shifted = positions.map(p => ({ ...p, a: p.a + turns }));
+    const limit = machine.rotaryLimit ?? 0;
+    const exceeds = limit > 0 && shifted.some(p => Math.abs(p.a) > limit);
+    if (machine.unwindRotary && (exceeds || Math.abs(lastA) >= 360)) {
+      turns = 0;
+      shifted = positions;
+      if (Math.abs(positions[0].a - lastA) > 180) cut.unwind = true;
+    }
+    positions = shifted;
     cut.positions = positions;
     cut.length = positions.reduce((sum, p) => sum + p.d, 0);
     cut.order = ++index;

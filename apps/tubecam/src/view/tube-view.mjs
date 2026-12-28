@@ -31,6 +31,7 @@ function discTexture() {
   canvas.width = 64;
   canvas.height = 64;
   const ctx = canvas.getContext('2d');
+  if (!ctx) return new CanvasTexture(canvas);
   ctx.beginPath();
   ctx.arc(32, 32, 28, 0, Math.PI * 2);
   ctx.fillStyle = '#fff';
@@ -43,6 +44,7 @@ function shadowTexture() {
   canvas.width = 256;
   canvas.height = 64;
   const ctx = canvas.getContext('2d');
+  if (!ctx) return new CanvasTexture(canvas);
   ctx.scale(1, 0.25);
   const g = ctx.createRadialGradient(128, 128, 20, 128, 128, 126);
   g.addColorStop(0, 'rgba(12,20,16,0.55)');
@@ -326,19 +328,24 @@ export class TubeView {
     }
     this.#clearFalling();
     const { steps, cuts, profile, process } = this.plan;
-    this.simLines = good.map(cut => {
+    this.simLines = [];
+    for (const cut of good) {
       const op = cuts.indexOf(cut);
       const own = steps.filter(s => s.type === 'cut' && s.op === op);
+      if (!own.length || !cut.positions?.length) continue;
       const points = cut.positions.map(p => ({ s: profile.sAt(p.a * RAD), x: p.x }));
       const line = new SurfaceLines({ width: 2.4, lift: 0.35, vertexColors: true });
-      line.setSegments(toSegments(profile, points).map(seg => ({
-        ...seg, time: own[seg.i - 1].t0 + (own[seg.i - 1].t1 - own[seg.i - 1].t0) * seg.f,
-      })));
+      const segs = toSegments(profile, points)
+        .filter(seg => seg.i > 0 && seg.i <= own.length)
+        .map(seg => ({
+          ...seg, time: own[seg.i - 1].t0 + (own[seg.i - 1].t1 - own[seg.i - 1].t0) * seg.f,
+        }));
+      line.setSegments(segs);
       line.userData = { cut, op, start: own[0].t0, end: own[own.length - 1].t1, rate: process.feed / 60 };
       line.visible = false;
       this.rotor.add(line);
-      return line;
-    });
+      this.simLines.push(line);
+    }
   }
 
   /** Metal left standing at a point in the program. */
@@ -473,12 +480,15 @@ export class TubeView {
     for (const line of [this.edges, this.chosen, this.paths, ...this.simLines]) line.place(table, middle);
     const spots = this.pierces.userData.points ?? [];
     const position = this.pierces.geometry.attributes.position;
-    const p = {};
-    spots.forEach(({ s, x }, i) => {
-      placeOnSurface(table, s, 0.5, false, p);
-      position.setXYZ(i, x - middle, p.z, -p.y);
-    });
-    if (position) position.needsUpdate = true;
+    if (position && spots.length) {
+      const p = {};
+      spots.forEach(({ s, x }, i) => {
+        if (i >= position.count) return;
+        placeOnSurface(table, s, 0.5, false, p);
+        position.setXYZ(i, x - middle, p.z, -p.y);
+      });
+      position.needsUpdate = true;
+    }
     this.shadow.material.opacity = 1 - this.unroll;
     this.shadow.visible = this.unroll < 0.98;
   }

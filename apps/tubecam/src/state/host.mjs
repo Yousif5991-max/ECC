@@ -6,41 +6,54 @@
 
 /* global document */
 
-const native = globalThis.TubeHost;
+const bridge = () => globalThis.TubeHost ?? null;
 const memory = new Map();
+let storageFallback = false;
 
-export const isInstalled = Boolean(native);
+export const isInstalled = Boolean(bridge());
+export const isStorageFallback = () => storageFallback;
 
 export function loadLocal(key, fallback) {
   try {
-    const text = native ? native.load(key) : globalThis.localStorage.getItem(`tubecam.${key}`);
+    const host = bridge();
+    const text = host ? host.load(key) : globalThis.localStorage.getItem(`tubecam.${key}`);
     return text ? JSON.parse(text) : fallback;
   } catch {
+    storageFallback = true;
     return memory.get(key) ?? fallback;
   }
 }
 
+/** Saves a value locally. Returns true if persisted, false if stored in memory fallback only. */
 export function saveLocal(key, value) {
   memory.set(key, value);
   try {
+    const host = bridge();
     const text = JSON.stringify(value);
-    if (native) native.save(key, text);
+    if (host) host.save(key, text);
     else globalThis.localStorage.setItem(`tubecam.${key}`, text);
+    return true;
   } catch {
-    // Storage can be blocked in a sandboxed page; the session keeps its copy.
+    storageFallback = true;
+    return false;
   }
 }
 
-export const readSecret = name => (native ? native.readSecret(name) || '' : memory.get(`secret.${name}`) ?? '');
+export const readSecret = name => {
+  const host = bridge();
+  return host ? host.readSecret(name) || '' : memory.get(`secret.${name}`) ?? '';
+};
 
 export function writeSecret(name, value) {
-  if (native) native.writeSecret(name, value);
+  const host = bridge();
+  if (host) host.writeSecret(name, value);
   else memory.set(`secret.${name}`, value);
 }
 
 /** Resolves to 'saved', or 'unavailable' where the page may not write files. */
 export async function saveFile(name, text) {
-  if (native) return native.saveFile(name, text) ? 'saved' : 'unavailable';
+  const host = bridge();
+  if (host) return host.saveFile(name, text) ? 'saved' : 'unavailable';
   // A page inside a sandboxed frame has no way to write a file.
   if (globalThis.origin === 'null' && globalThis.self !== globalThis.top) return 'unavailable';
   const url = URL.createObjectURL(new Blob([text], { type: 'text/plain' }));

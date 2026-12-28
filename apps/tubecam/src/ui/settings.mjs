@@ -13,17 +13,27 @@ export const isSettings = dialog => SECTIONS.some(([key]) => key === dialog);
 function Machine() {
   const [{ machine }, store] = useStore();
   const set = patch => store.editMachine(patch);
-  const field = (key, label, min, max, more) => html`<${NumberField} label=${label} value=${machine[key]} min=${min} max=${max} onChange=${v => set({ [key]: v })} ...${more} />`;
+  const field = (key, label, min, max, more) => html`<${NumberField} label=${label} value=${machine[key] ?? 0} min=${min} max=${max} onChange=${v => set({ [key]: v })} ...${more} />`;
+  const post = CONTROLLERS[machine.controller];
   const word = machine.rotaryWord;
   return html`
     <${Select} label="Controller" value=${machine.controller} onChange=${controller => set({ controller, rotaryWord: CONTROLLERS[controller].rotary })}
       options=${Object.entries(CONTROLLERS).map(([value, c]) => ({ value, label: c.name }))} />
+    ${machine.controller === 'mach' && html`<${Choice} label="Dwell units (G4 P)" value=${machine.dwellUnits ?? 's'} onChange=${dwellUnits => set({ dwellUnits })}
+      options=${[{ value: 's', label: 'Seconds' }, { value: 'ms', label: 'Milliseconds' }]} />`}
     <${Choice} label="Chuck is on the" value=${machine.chuck} onChange=${chuck => set({ chuck })} options=${[{ value: 'left', label: 'Left' }, { value: 'right', label: 'Right' }]} />
+    <div class="rows">
+      ${field('chuckKeepOut', 'Chuck keep-out', 0, 500, { note: 'No cuts within this distance of the chuck end', step: 5 })}
+    </div>
     <h3>Rotary axis</h3>
-    <${Choice} label="Axis letter" value=${word} onChange=${rotaryWord => set({ rotaryWord })} options=${['A', 'B', 'C', 'Y'].map(v => ({ value: v, label: v }))} />
+    <${Choice} label="Axis letter" value=${word} onChange=${rotaryWord => set({ rotaryWord })} options=${post.allowedRotaries.map(v => ({ value: v, label: v }))} />
     <${Choice} label="Axis counts in" value=${machine.rotaryUnits} onChange=${rotaryUnits => set({ rotaryUnits })}
-      options=${[{ value: 'deg', label: 'Degrees' }, { value: 'mm', label: 'Distance at the surface' }]} />
+      options=${[{ value: 'deg', label: 'Degrees' }, { value: 'mm', label: 'Distance at max radius (surface for round tubes)' }]} />
     <${Switch} label="Reverse direction" note=${`Turns ${word} the other way`} checked=${machine.rotaryReverse} onChange=${rotaryReverse => set({ rotaryReverse })} />
+    <div class="rows">
+      ${field('rotaryLimit', 'Rotary limit', 0, 36000, { kind: 'angle', note: 'Max rotary travel in degrees (0 = unlimited)', step: 90 })}
+    </div>
+    <${Switch} label="Unwind rotary between cuts" note="Returns rotary near 0° at safe height with torch off" checked=${Boolean(machine.unwindRotary)} onChange=${unwindRotary => set({ unwindRotary })} />
     <h3>Travel and speed</h3>
     <div class="rows">
       ${field('travelX', 'X travel', 100, 20000, { step: 50 })}
@@ -35,6 +45,14 @@ function Machine() {
     <div class="rows">
       ${field('leadIn', 'Lead-in', 0, 30, { note: 'Pierces this far into the waste', step: 0.5 })}
       ${field('overcut', 'Overcut', 0, 30, { note: 'Runs past the start to close the cut', step: 0.5 })}
+      ${field('leadOut', 'Lead-out', 0, 30, { note: 'Exits into waste after overcut (0 = off)', step: 0.5 })}
+    </div>
+    <h3>Torch &amp; THC (optional)</h3>
+    <div class="rows">
+      <label class="field"><span>Torch on code</span><input class="text-field mono" type="text" placeholder=${post.on} value=${machine.torchOn ?? ''} onInput=${e => set({ torchOn: e.currentTarget.value })} /></label>
+      <label class="field"><span>Torch off code</span><input class="text-field mono" type="text" placeholder=${post.off} value=${machine.torchOff ?? ''} onInput=${e => set({ torchOff: e.currentTarget.value })} /></label>
+      <label class="field"><span>THC / Arc-OK on</span><input class="text-field mono" type="text" placeholder="e.g. M62 P0" value=${machine.thcOn ?? ''} onInput=${e => set({ thcOn: e.currentTarget.value })} /></label>
+      <label class="field"><span>THC off</span><input class="text-field mono" type="text" placeholder="e.g. M63 P0" value=${machine.thcOff ?? ''} onInput=${e => set({ thcOff: e.currentTarget.value })} /></label>
     </div>`;
 }
 
@@ -69,8 +87,12 @@ function Head() {
   const { head, units } = machine;
   const set = patch => store.editHead(patch);
   const field = (key, label, min, max, more) => html`<${NumberField} label=${label} value=${head[key]} min=${min} max=${max} onChange=${v => set({ [key]: v })} ...${more} />`;
+  const badPierce = head.pierceHeight < head.cutHeight;
+  const badClear = head.clearance <= head.pierceHeight;
   return html`
     <${HeadFigure} head=${head} units=${units} />
+    ${badPierce && html`<${Notice} level="error">Pierce height must be at least cut height.</${Notice}>`}
+    ${badClear && html`<${Notice} level="error">Clearance must be greater than pierce height.</${Notice}>`}
     <div class="rows">
       <${Switch} label="Touch off before each pierce" note="Finds the tube even when it is bent or off centre" checked=${head.touchOff} onChange=${touchOff => set({ touchOff })} />
       ${head.touchOff && field('switchTravel', 'Switch travel', 0, 10, { note: 'How far the head floats before the switch trips', step: 0.1 })}

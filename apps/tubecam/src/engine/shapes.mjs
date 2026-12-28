@@ -45,6 +45,9 @@ function localOutline(cut) {
     return pts;
   }
 
+  if (!Number.isFinite(cut.length) || !Number.isFinite(cut.width) || cut.length <= 0 || cut.width <= 0) {
+    throw new RangeError('invalid-opening');
+  }
   const halfL = cut.length / 2;
   const halfW = cut.width / 2;
   const r = cut.type === 'slot'
@@ -115,6 +118,7 @@ export function openingInstances(profile, cut) {
     const around = curved && !wrap ? profile.radius * Math.asin(q / profile.radius) : q;
     if (cut.type !== 'branch') return { ds: around, dx: p };
     // A tube of diameter `size` meeting this one at `angle` leaves this outline.
+    // Note: on rectangular tubes, drop is 0 (assumes a flat face; checks.mjs warns about corner fit).
     const drop = curved ? Math.sqrt(profile.radius ** 2 - q ** 2) - profile.radius : 0;
     return { ds: around, dx: (p + drop * Math.cos(lean)) / Math.sin(lean) };
   };

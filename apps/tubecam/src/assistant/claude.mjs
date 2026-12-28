@@ -71,6 +71,7 @@ export function explain(error) {
   if (error instanceof Anthropic.AuthenticationError) return 'Claude did not accept the API key. Check it in Settings.';
   if (error instanceof Anthropic.PermissionDeniedError) return 'This API key is not allowed to use Claude Opus 5.6.';
   if (error instanceof Anthropic.RateLimitError) return 'This API key has reached its limit. Wait a minute and try again.';
+  if (error instanceof Anthropic.NotFoundError || error?.status === 404) return 'The requested Claude model was not found (404). Check your API key access or update TubeCAM.';
   if (error instanceof Anthropic.APIConnectionError) return 'Could not reach Claude. Check the connection and try again.';
   if (error instanceof Anthropic.APIError) return `Claude is having trouble: error ${error.status}. Try again.`;
   if (error instanceof SyntaxError) return 'Claude sent an answer the app could not read. Try again.';

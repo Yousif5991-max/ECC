@@ -145,7 +145,33 @@ function rectProfile({ width, height, corner, wall }) {
   };
 }
 
+/** Validates tube dimensions at the engine boundary. Throws RangeError on invalid values. */
+export function validateTube(tube) {
+  if (!tube || typeof tube !== 'object') throw new RangeError('Tube dimensions are missing.');
+  if (!Number.isFinite(tube.wall) || tube.wall <= 0) throw new RangeError('Tube wall thickness must be a positive number.');
+  if (tube.length !== undefined && (!Number.isFinite(tube.length) || tube.length <= 0)) {
+    throw new RangeError('Tube length must be a positive number.');
+  }
+  if (tube.shape === 'round') {
+    if (!Number.isFinite(tube.od) || tube.od <= 0) throw new RangeError('Tube outer diameter must be a positive number.');
+    if (tube.wall >= tube.od / 2) throw new RangeError('Tube wall thickness must be less than half the outer diameter.');
+    return;
+  }
+  if (tube.shape === 'square' || tube.shape === 'rect') {
+    const height = tube.shape === 'square' ? tube.width : tube.height;
+    if (!Number.isFinite(tube.width) || tube.width <= 0 || !Number.isFinite(height) || height <= 0) {
+      throw new RangeError('Tube width and height must be positive numbers.');
+    }
+    if (tube.wall >= Math.min(tube.width, height) / 2) {
+      throw new RangeError('Tube wall thickness must be less than half the smallest side.');
+    }
+    return;
+  }
+  throw new RangeError(`Unsupported tube shape: ${tube.shape}`);
+}
+
 export function createProfile(tube) {
+  validateTube(tube);
   if (tube.shape === 'round') return roundProfile(tube);
   const height = tube.shape === 'square' ? tube.width : tube.height;
   return rectProfile({ width: tube.width, height, corner: tube.corner, wall: tube.wall });

@@ -69,7 +69,7 @@ export function GcodePanel() {
       <div><dt>Lines</dt><dd>${lines.length}</dd></div>
     </dl>
     ${plan.checks.map(c => html`<${Notice} key=${c.source + c.text} level=${c.level}
-      onClick=${() => (c.source === 'tube' ? store.go('tube') : store.openCut(c.source))}>${c.text}</${Notice}>`)}
+      onClick=${() => (c.source === 'machine' || c.source === 'head' ? store.set({ dialog: c.source }) : c.source === 'tube' ? store.go('tube') : store.openCut(c.source))}>${c.text}</${Notice}>`)}
     ${plan.stats.pierces === 0 && html`<${Notice} level="info">There is nothing to cut yet. Give an end a cut, or add an opening.</${Notice}>`}
     <${Code} lines=${lines} target=${target} />
     <${Select} inline label="Controller" value=${machine.controller}

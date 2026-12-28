@@ -33,9 +33,9 @@ export function createSession(store, ask = askClaude) {
   function show(id) {
     const { talk, job, machine, tab } = store.get();
     const entry = talk.find(t => t.id === id);
-    const { job: next, changes, sources } = applyOps(job, entry.ops, machine.units);
+    const { job: next, changes, warnings, sources } = applyOps(job, entry.ops, machine.units);
     if (!changes.length) return false;
-    update(id, { state: 'suggested', changes });
+    update(id, { state: 'suggested', changes, warnings });
     if (tab === 'ask') store.preview(next, sources);
     return true;
   }
@@ -43,16 +43,21 @@ export function createSession(store, ask = askClaude) {
   async function think(id) {
     const { talk, job, plan, machine } = store.get();
     const { said } = talk.find(t => t.id === id);
-    const device = readRequest(said, job, machine.units);
-
-    if (device.ops.length && !device.missed.length) {
-      update(id, { by: 'device', ops: device.ops, missed: [] });
-      if (!show(id)) update(id, { state: 'said', reply: 'The part is already like that.' });
-      return;
-    }
-    if (!hasKey()) {
-      update(id, { by: 'device', ops: device.ops, missed: device.missed });
-      if (!device.ops.length || !show(id)) update(id, { state: 'needs-key' });
+    let device;
+    try {
+      device = readRequest(said, job, machine.units);
+      if (device.ops.length && !device.missed.length) {
+        update(id, { by: 'device', ops: device.ops, missed: [] });
+        if (!show(id)) update(id, { state: 'said', reply: 'The part is already like that.' });
+        return;
+      }
+      if (!hasKey()) {
+        update(id, { by: 'device', ops: device.ops, missed: device.missed });
+        if (!device.ops.length || !show(id)) update(id, { state: 'needs-key' });
+        return;
+      }
+    } catch (error) {
+      update(id, { state: 'failed', reply: explain(error) });
       return;
     }
 

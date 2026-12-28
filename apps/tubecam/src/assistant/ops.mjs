@@ -35,13 +35,18 @@ export const NUMBERS = {
 const WHOLE = new Set(['count', 'around', 'sides']);
 
 /** Copies the usable values of `set` onto `base`, one by one because limits can depend on each other. */
-function merge(base, set, numbers, words, limit) {
+function merge(base, set, numbers, words, limit, warnings) {
   const out = { ...base };
   for (const key of words) if (WORDS[key].includes(set[key])) out[key] = set[key];
   for (const key of numbers) {
     if (!Number.isFinite(set[key])) continue;
-    const value = clamp(set[key], limit(out, key));
-    out[key] = WHOLE.has(key) ? Math.round(value) : Math.round(value * 1000) / 1000;
+    const range = limit(out, key);
+    const value = clamp(set[key], range);
+    const final = WHOLE.has(key) ? Math.round(value) : Math.round(value * 1000) / 1000;
+    if (warnings && Math.abs(value - set[key]) > 1e-6) {
+      warnings.push(`${key} ${set[key]} was clamped to ${final} (allowed ${range[0]}\u2013${range[1]})`);
+    }
+    out[key] = final;
   }
   return out;
 }
@@ -76,36 +81,36 @@ const openingLimits = job => (opening, key) => openingLimit(job, opening, key);
 
 /** Each returns the new job, what to say about it, and the cut it touched. */
 const APPLY = {
-  tube(job, { set }, units) {
+  tube(job, { set }, units, warnings) {
     const before = job.tube;
-    const tube = fitTube(merge(before, set, NUMBERS.tube, ['shape', 'material'], tubeLimit));
+    const tube = fitTube(merge(before, set, NUMBERS.tube, ['shape', 'material'], tubeLimit, warnings));
     const say = [];
     if (tubeSummary(tube, units) !== tubeSummary(before, units)) say.push(`Tube ${tubeSummary(tube, units)}`);
     if (tube.length !== before.length) say.push(`Length ${length(tube.length, units)}`);
     if (tube.material !== before.material) say.push(MATERIALS[tube.material].name);
     return { job: { ...job, tube }, say };
   },
-  end(job, { target, set }, units) {
+  end(job, { target, set }, units, warnings) {
     if (target !== 'left' && target !== 'right') return null;
     const was = job[target];
     const type = END_TYPES.includes(set.type) ? set.type : was.type;
     const base = type === was.type ? was : { ...newEnd(type), mate: was.mate };
-    const end = merge(base, { ...set, type }, NUMBERS.end, ['type', 'fit'], endLimit);
+    const end = merge(base, { ...set, type }, NUMBERS.end, ['type', 'fit'], endLimit, warnings);
     return { job: { ...job, [target]: end }, say: [endText(target, end, units)], source: target };
   },
-  add(job, { type, set }, units) {
+  add(job, { type, set }, units, warnings) {
     if (!OPENING_TYPES.includes(type)) return null;
     const base = newOpening(type, Math.round(job.tube.length / 2));
-    const opening = merge(base, set, NUMBERS.opening, ['face'], openingLimits(job));
+    const opening = merge(base, set, NUMBERS.opening, ['face'], openingLimits(job), warnings);
     return {
       job: { ...job, openings: [...job.openings, opening] },
       say: [`Add ${openingText(opening, job.tube, units)}`], source: opening.id,
     };
   },
-  change(job, { target, set }, units) {
+  change(job, { target, set }, units, warnings) {
     const was = job.openings.find(o => o.id === target);
     if (!was) return null;
-    const opening = merge(was, set, NUMBERS.opening, ['face'], openingLimits(job));
+    const opening = merge(was, set, NUMBERS.opening, ['face'], openingLimits(job), warnings);
     return {
       job: { ...job, openings: job.openings.map(o => (o === was ? opening : o)) },
       say: [`Change to ${openingText(opening, job.tube, units)}`], source: target,
@@ -116,8 +121,8 @@ const APPLY = {
     if (!was) return null;
     return { job: { ...job, openings: job.openings.filter(o => o !== was) }, say: [`Remove ${openingText(was, job.tube, units)}`] };
   },
-  process(job, { set }, units) {
-    const process = merge({}, set, NUMBERS.process, [], (_, key) => processLimit(key));
+  process(job, { set }, units, warnings) {
+    const process = merge({}, set, NUMBERS.process, [], (_, key) => processLimit(key), warnings);
     return { job: { ...job, process: { ...job.process, ...process } }, say: Object.entries(process).map(([key, value]) => PROCESS_TEXT[key](value, units)) };
   },
 };
@@ -126,15 +131,18 @@ const APPLY = {
 export function applyOps(job, ops, units = 'mm') {
   let next = job;
   const changes = [];
+  const warnings = [];
   const sources = new Set();
   for (const item of ops) {
-    const done = APPLY[item.op]?.(next, { ...item, set: item.set ?? {} }, units);
+    const itemWarnings = [];
+    const done = APPLY[item.op]?.(next, { ...item, set: item.set ?? {} }, units, itemWarnings);
     // Asking for what is already there is not a change.
     if (!done || JSON.stringify(done.job) === JSON.stringify(next)) continue;
     next = done.job;
     changes.push(...done.say);
+    warnings.push(...itemWarnings);
     if (done.source) sources.add(done.source);
   }
   const stillThere = s => s === 'left' || s === 'right' || next.openings.some(o => o.id === s);
-  return { job: next, changes, sources: [...sources].filter(stillThere) };
+  return { job: next, changes, warnings, sources: [...sources].filter(stillThere) };
 }

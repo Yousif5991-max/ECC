@@ -25,6 +25,10 @@ export function buildSteps(cuts, machine, process, profile) {
     const [pierce, ...path] = cut.positions;
     const clear = head.clearance + profile.maxRadius - pierce.r;
 
+    if (cut.unwind) {
+      push('unwind', op, { a: pierce.a }, Math.max(minutes(pierce.a - at.a, machine.rapidA), 0.05));
+    }
+
     push('travel', op, { x: pierce.x, a: pierce.a }, Math.max(
       minutes(pierce.x - at.x, machine.rapidX),
       minutes(pierce.a - at.a, machine.rapidA),
@@ -35,7 +39,9 @@ export function buildSteps(cuts, machine, process, profile) {
     level = pierce.r;
 
     if (head.touchOff) {
-      push('probe', op, { h: -head.switchTravel }, minutes(at.h + head.switchTravel, head.probeFeed));
+      const requiredProbe = Math.ceil((at.h + head.switchTravel + 5) * 10) / 10;
+      const probeDistance = Math.max(head.probeDistance, requiredProbe);
+      push('probe', op, { h: -head.switchTravel }, minutes(at.h + head.switchTravel, head.probeFeed), { probeDistance, requiredProbe });
     }
     push('lift', op, { h: head.pierceHeight }, minutes(head.pierceHeight - at.h, machine.rapidZ));
     push('pierce', op, {}, process.pierceDelay, { torch: true });

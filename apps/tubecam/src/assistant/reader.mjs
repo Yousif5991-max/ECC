@@ -6,14 +6,15 @@
  * Before matching, lengths are rewritten as #mm and angles as @degrees.
  */
 
-const N = String.raw`\d+(?:\.\d+)?`;
-const L = String.raw`(?<![@#\d.])#?${N}`;
+const N = String.raw`(?<![\d.])-?\d+(?:\.\d+)?`;
+const L = String.raw`(?<![@#~\d.])[#~]?${N}`;
 const UNIT = String.raw`(mm|cm|m\b|inch(?:es)?|in(?!\s+(?:the|a|it|both|each)\b)\b|")`;
 const NOUN = String.raw`(?:holes?|slots?|slotted|obrounds?|rectang\w*|windows?|openings?|cut-?outs?|triang\w*|pentagon\w*|hex\w*|octagon\w*|branch\w*)`;
 const rx = (text, ...parts) => new RegExp(String.raw(text, ...parts));
 const rxg = (text, ...parts) => new RegExp(String.raw(text, ...parts), 'g');
 
 const MM = { mm: 1, cm: 10, m: 1000, in: 25.4, inch: 25.4, inches: 25.4, '"': 25.4 };
+const INCH_UNIT = new Set(['in', 'inch', 'inches', '"']);
 const COUNTS = { two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, twelve: 12 };
 /** Pipe is sold by nominal size: 2 inch pipe measures 60.3 mm outside. */
 const PIPE = { 0.5: 21.3, 0.75: 26.9, 1: 33.7, 1.25: 42.4, 1.5: 48.3, 2: 60.3, 2.5: 76.1, 3: 88.9, 4: 114.3 };
@@ -38,11 +39,15 @@ const REMOVE = /\b(?:remove|delete|clear|get rid of|no)\b/;
 const FILLER = /\b(?:a|an|the|of|with|in|on|at|to|for|and|x|add|cuts?|cutting|drill|punch|make|put|set|change|resize|move|shift|start(?:ing)?|please|i|we|need|want|would|like|me|my|some|it|its|is|be|are|should|from|by|that|this|those|these|also|new|into|part|tubes?|tubing|pipes?|material|section|each|all|there|have|has|give|do|now|them|ends?|sides?|along|so|mm|dia|sized?|row|equal|round|parallel)\b/g;
 
 function normalise(text, units) {
-  const toMm = (value, unit) => `#${Math.round(value * (MM[unit] ?? (units === 'in' ? 25.4 : 1)) * 1000) / 1000}`;
+  const toMm = (value, unit) => {
+    const tag = (unit ? INCH_UNIT.has(unit) : units === 'in') ? '~' : '#';
+    return `${tag}${Math.round(Number(value) * (MM[unit] ?? (units === 'in' ? 25.4 : 1)) * 1000) / 1000}`;
+  };
   return ` ${text.toLowerCase()} `
     .replace(/[\u00d7*]/g, 'x')
     .replace(/[\u00f8\u2300\u2205]/g, ' dia ')
     .replace(/[\u201c\u201d]/g, '"')
+    .replace(/(?<=\d),(?=\d{3}(?!\d))/g, '')
     .replace(/(\d),(\d{1,2})(?!\d)/g, '$1.$2')
     .replace(/(\d+)[\s-]+(\d+)\/(\d+)/g, (_, whole, a, b) => String(Number(whole) + a / b))
     .replace(/(\d+)\/(\d+)/g, (_, a, b) => String(a / b))
@@ -58,7 +63,7 @@ function normalise(text, units) {
       const sizes = chain.trim().split(/\s*x\s*/);
       return `${sizes.map(p => toMm(parseFloat(p), p.match(rx`${UNIT}`)?.[1] ?? last)).join(' x ')} `;
     })
-    .replace(rxg`(?<![#@.\d])(${N})\s*${UNIT}`, (_, value, unit) => toMm(value, unit))
+    .replace(rxg`(?<![#@~.\d])(${N})\s*${UNIT}`, (_, value, unit) => toMm(value, unit))
     // Several positions have to survive the split at commas.
     .replace(rxg`\bat ((?:${L}\s*(?:,\s*and|,|and|&)\s*)+${L})(?![\d.])(?!\s*(?:x|dia|round|long|wide|${NOUN})\b)`,
       (_, list) => `at ${list.split(/\s*(?:,\s*and|,|and|&)\s*/).join('|')}`);
@@ -94,7 +99,7 @@ class Phrase {
   }
 
   mm(token) {
-    return token.startsWith('#') ? Number(token.slice(1)) : Number(token) * this.base;
+    return (token.startsWith('#') || token.startsWith('~')) ? Number(token.slice(1)) : Number(token) * this.base;
   }
 
   /** Takes the first pattern that matches and returns its captured length in mm. */
@@ -107,8 +112,8 @@ class Phrase {
   }
 
   leftover() {
-    return this.text.replace(FILLER, ' ').replace(/[^\w#@.\u00b0]+/g, ' ')
-      .replace(/@(\S+)/g, '$1\u00b0').replace(/#/g, '').replace(/\s+\.|\s+/g, ' ').trim();
+    return this.text.replace(FILLER, ' ').replace(/[^\w#@~.\u00b0-]+/g, ' ')
+      .replace(/@(\S+)/g, '$1\u00b0').replace(/[#~]/g, '').replace(/\s+\.|\s+/g, ' ').trim();
   }
 }
 
@@ -164,7 +169,7 @@ function takeSize(p, set, type, noun) {
   const corner = p.length(rx`\b(?:corners?(?: radius)?|radius)\s*(?:of)?\s*(${L})`, rx`(${L})\s*(?:corners?(?: radius)?|radius)\b`);
   if (corner !== undefined) set.corner = corner;
   if (type !== 'slot' && type !== 'rect') {
-    set.size = p.length(rx`\bdia(?:meter)?\s*(?:of|to)?\s*(${L})`, rx`(#${N})`, rx`(${L})`);
+    set.size = p.length(rx`\bdia(?:meter)?\s*(?:of|to)?\s*(${L})`, rx`([#~]${N})`, rx`(${L})`);
     return;
   }
   const pair = p.take(rx`(${L})\s*x\s*(${L})`);
@@ -188,6 +193,17 @@ function addAt(type, set, places) {
   return places.map(x => ({ op: 'add', type, set: { ...set, x, count: 1 } }));
 }
 
+function matchesPlace(o, places) {
+  const count = Math.max(1, Math.round(o.count ?? 1));
+  const pitch = o.pitch ?? 0;
+  return places.some(px => {
+    for (let i = 0; i < count; i++) {
+      if (Math.abs((o.x + i * pitch) - px) <= 1.5) return true;
+    }
+    return false;
+  });
+}
+
 function readOpening(p, job, removing) {
   const [type, pattern] = OPENINGS.find(([, noun]) => p.has(noun));
   const noun = p.text.match(pattern);
@@ -195,7 +211,9 @@ function readOpening(p, job, removing) {
   if (removing) {
     p.take(pattern);
     p.take(/\bevery\b/);
-    return same.map(o => ({ op: 'remove', target: o.id }));
+    const { places } = takePlaces(p, job.tube.length, false);
+    const targets = places.length ? same.filter(o => matchesPlace(o, places)) : same;
+    return targets.map(o => ({ op: 'remove', target: o.id }));
   }
 
   const moving = p.has(/\b(?:move|shift)\b/);
@@ -214,10 +232,20 @@ function readOpening(p, job, removing) {
     set.x = set.pitch;
   }
   takeSize(p, set, type, noun);
-  if (places.length === 1) set.x = fromRight ? places[0] - run : places[0];
+
+  let targets = same;
+  let usedPlaceAsFilter = false;
+  if (editing && !moving && places.length > 0) {
+    const matched = same.filter(o => matchesPlace(o, places));
+    if (matched.length) {
+      targets = matched;
+      usedPlaceAsFilter = true;
+    }
+  }
+  if (places.length === 1 && !usedPlaceAsFilter) set.x = fromRight ? places[0] - run : places[0];
 
   const values = given(set);
-  return editing ? same.map(o => ({ op: 'change', target: o.id, set: values })) : addAt(type, values, places);
+  return editing ? targets.map(o => ({ op: 'change', target: o.id, set: values })) : addAt(type, values, places);
 }
 
 function readEnd(p, removing) {
@@ -259,12 +287,19 @@ function chainSizes([a, b, c, d], named) {
 
 /** A single size, which is a diameter or a width depending on the tube. */
 function oneSize(p, named, current, isPipe) {
-  const across = p.length(rx`\b(?:dia(?:meter)?|od)\s*(?:of|to|is)?\s*(${L})`, rx`(${L})\s*(?:dia(?:meter)?|od)\b`);
-  const size = across ?? p.length(rx`(${L})`);
-  if (!size) return {};
+  const m = p.take(rx`\b(?:dia(?:meter)?|od)\s*(?:of|to|is)?\s*(${L})`)
+    ?? p.take(rx`(${L})\s*(?:dia(?:meter)?|od)\b`);
+  const across = Boolean(m);
+  const tok = m?.[1] ?? p.take(rx`(${L})`)?.[1];
+  if (!tok) return {};
+  const size = p.mm(tok);
   const shape = named ?? (across || isPipe ? 'round' : current);
   if (shape !== 'round') return { width: size };
-  return { shape, od: (isPipe && PIPE[Math.round((size / 25.4) * 100) / 100]) || size };
+  // Apply nominal pipe mapping only for inch (~) or unitless nominal pipe sizes, not explicit metric (#).
+  const nominal = isPipe && !tok.startsWith('#')
+    ? (PIPE[Math.round((size / 25.4) * 100) / 100] ?? (!tok.startsWith('~') ? PIPE[Number(tok)] : undefined))
+    : undefined;
+  return { shape, od: nominal || size };
 }
 
 function readTube(p, { tube }) {

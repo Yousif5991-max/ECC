@@ -136,7 +136,7 @@ export function buildTubeMesh(profile, left, right, openings = []) {
       if (mid(to) <= mid(lo)) continue;
       if (mid(from) >= mid(stop)) break;
       if (mid(from) > mid(lo)) emit(parts, sa, sb, lo, from);
-      lo = to;
+      lo = { xa: Math.max(lo.xa, to.xa), xb: Math.max(lo.xb, to.xb) };
     }
     if (lo.xa + lo.xb < stop.xa + stop.xb) emit(parts, sa, sb, lo, stop);
   });

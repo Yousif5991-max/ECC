@@ -16,6 +16,7 @@ function glowTexture() {
   canvas.width = 128;
   canvas.height = 128;
   const ctx = canvas.getContext('2d');
+  if (!ctx) return new CanvasTexture(canvas);
   const g = ctx.createRadialGradient(64, 64, 0, 64, 64, 64);
   g.addColorStop(0, 'rgba(255,255,255,1)');
   g.addColorStop(0.16, 'rgba(214,232,255,0.85)');

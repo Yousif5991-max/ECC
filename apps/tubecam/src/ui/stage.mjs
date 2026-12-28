@@ -16,7 +16,7 @@ import { Toast } from './toast.mjs';
 
 const MODES = { simulate: 'sim', gcode: 'paths' };
 /** Pixels covered by the part name and the view buttons, which leave when space is short. */
-const clearFor = height => (height > 240 ? { top: 58, bottom: 62 } : { top: 50, bottom: 4 });
+const clearFor = height => (height > 240 ? { top: 58, bottom: 62 } : { top: 44, bottom: 48 });
 const DEG = 180 / Math.PI;
 
 /** Where an opening ends up when it is dragged by (dx, ds) on the tube. */
@@ -51,7 +51,7 @@ function Checks({ state, store }) {
   if (!open.length) return null;
   const errors = open.filter(c => c.level === 'error').length;
   const [first] = open;
-  const go = () => (first.source === 'tube' ? store.go('tube') : store.openCut(first.source));
+  const go = () => (first.source === 'machine' || first.source === 'head' ? store.set({ dialog: first.source }) : first.source === 'tube' ? store.go('tube') : store.openCut(first.source));
   return html`<button type="button" class="badge" data-level=${first.level} onClick=${go}>
     <${Icon} name=${first.level} />${errors ? plural(errors, 'problem') : plural(open.length, 'warning')}</button>`;
 }

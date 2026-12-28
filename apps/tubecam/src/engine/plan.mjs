@@ -1,6 +1,6 @@
 /** Job and machine in, everything the screens and the G-code need out. */
 
-import { createProfile } from './profile.mjs';
+import { createProfile, validateTube } from './profile.mjs';
 import { buildCuts } from './toolpath.mjs';
 import { buildSteps } from './program.mjs';
 import { writeGcode } from './gcode.mjs';
@@ -8,6 +8,13 @@ import { runChecks } from './checks.mjs';
 import { MATERIALS, resolveProcess } from './materials.mjs';
 
 export function createPlan(job, machine, formatLength = v => `${v} mm`) {
+  if (!job || !job.tube || !Number.isFinite(job.tube.length) || job.tube.length <= 0) {
+    throw new RangeError('Job tube length must be a positive number.');
+  }
+  validateTube(job.tube);
+  if (!MATERIALS[job.tube.material]) {
+    throw new RangeError(`Unknown material: ${job.tube.material}`);
+  }
   const profile = createProfile(job.tube);
   const process = resolveProcess(job);
   const { ends, cuts } = buildCuts(job, machine, process, profile);

@@ -83,17 +83,27 @@ export class SurfaceLines extends LineSegments2 {
     }));
     this.lift = lift;
     this.segments = [];
+    this.capacity = 0;
     this.frustumCulled = false;
   }
 
   setSegments(segments) {
-    this.geometry.dispose();
-    this.geometry = new LineSegmentsGeometry();
     this.segments = segments;
     this.visible = segments.length > 0;
-    if (!segments.length) return;
+    if (!segments.length) {
+      this.geometry.instanceCount = 0;
+      return;
+    }
+    if (segments.length <= this.capacity && this.geometry.attributes.instanceStart) {
+      this.geometry.instanceCount = segments.length;
+      return;
+    }
+    this.geometry.dispose();
+    this.geometry = new LineSegmentsGeometry();
+    this.capacity = segments.length;
     this.geometry.setPositions(new Float32Array(segments.length * 6));
     if (this.material.vertexColors) this.geometry.setColors(new Float32Array(segments.length * 6).fill(1));
+    this.geometry.instanceCount = segments.length;
   }
 
   place(table, middle) {

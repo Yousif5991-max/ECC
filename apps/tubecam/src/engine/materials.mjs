@@ -43,3 +43,12 @@ export function startingProcess(tube) {
 export function resolveProcess(job) {
   return { ...startingProcess(job.tube), ...job.process };
 }
+
+/** Checks whether tube wall thickness falls inside the material cut table range. */
+export function wallInMaterialRange(tube) {
+  const mat = MATERIALS[tube.material];
+  if (!mat) return { inRange: false, min: 0, max: 0, materialName: String(tube.material) };
+  const min = mat.feed[0][0];
+  const max = mat.feed[mat.feed.length - 1][0];
+  return { inRange: tube.wall >= min && tube.wall <= max, min, max, materialName: mat.name };
+}

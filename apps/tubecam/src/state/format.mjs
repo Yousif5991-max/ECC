@@ -3,7 +3,6 @@
 const trim = (value, digits) => String(Number(value.toFixed(digits)));
 
 export const toShown = (mm, units) => (units === 'in' ? mm / 25.4 : mm);
-export const fromShown = (value, units) => (units === 'in' ? value * 25.4 : value);
 export const lengthDigits = units => (units === 'in' ? 3 : 1);
 
 export const length = (mm, units) => `${trim(toShown(mm, units), lengthDigits(units))} ${units === 'in' ? 'in' : 'mm'}`;

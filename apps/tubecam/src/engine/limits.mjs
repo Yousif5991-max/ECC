@@ -8,6 +8,8 @@ const OPENING = {
 };
 const PROCESS = { feed: [100, 20000], kerf: [0.2, 6], pierceDelay: [0, 10] };
 
+export const MAX_TOTAL_CUTS = 200;
+
 export const clamp = (value, [min, max]) => Math.min(max, Math.max(min, value));
 
 export function tubeLimit(tube, key) {

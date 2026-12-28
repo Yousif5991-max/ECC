@@ -54,7 +54,9 @@ export function SimulatePanel({ player }) {
   return html`<div class="panel fixed">
     <dl class="window dro">
       ${axis('X', units, show(at.x))}
-      ${axis(machine.rotaryWord, 'deg', (machine.rotaryReverse ? -at.a : at.a).toFixed(1))}
+      ${machine.rotaryUnits === 'mm'
+        ? axis(machine.rotaryWord, units, show((machine.rotaryReverse ? -at.a : at.a) * (Math.PI / 180) * plan.profile.maxRadius))
+        : axis(machine.rotaryWord, 'deg', (machine.rotaryReverse ? -at.a : at.a).toFixed(1))}
       ${axis('Z', units, show(at.h, units === 'in' ? 3 : 2))}
     </dl>
     <div class="state" data-torch=${at.torch && !done ? 'on' : 'off'}>

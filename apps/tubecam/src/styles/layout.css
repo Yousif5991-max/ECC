@@ -55,8 +55,12 @@ html, body { margin: 0; height: 100%; overscroll-behavior: none; }
 .stage-tools > * { pointer-events: auto; }
 .stage-tools .grow { flex: 1; pointer-events: none; }
 .stage-tools .seg { width: 120px; box-shadow: var(--lift); }
-/* With the controls pulled up there is only room for the tube itself. */
-@container stage (max-height: 240px) { .stage-tools { display: none; } }
+/* Keep view tools and warning badge accessible in a compact bar when the sheet is tall. */
+@container stage (max-height: 240px) {
+  .stage-tools { inset: auto 8px 6px; gap: 6px; }
+  .stage-tools .badge { min-height: 36px; padding: 0 10px; font-size: 12px; }
+  .stage-tools .seg { width: 104px; }
+}
 .stage-message { position: absolute; inset: 0; display: grid; place-content: center; padding: 32px; text-align: center; text-wrap: balance; }
 
 .badge { flex: none; white-space: nowrap; display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 12px; border: 1px solid transparent; border-radius: var(--r-control); font-size: 13px; cursor: pointer; box-shadow: var(--lift); }

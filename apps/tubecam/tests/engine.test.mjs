@@ -199,6 +199,6 @@ test('problems are reported, not cut', () => {
   const text = bad.checks.map(c => `${c.level}: ${c.text}`).join('\n');
   assert.match(text, /error: The mating tube is narrower/);
   assert.match(text, /error: This opening is wider than the tube/);
-  assert.match(text, /warn: Runs into the left end cut/);
+  assert.match(text, /error: Runs into the left end cut/);
   assert.equal(bad.stats.pierces, 2);
 });

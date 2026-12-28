@@ -12,11 +12,21 @@ const MERGE_MS = 900;
 const planFor = (job, machine) => createPlan(job, machine, mm => length(mm, machine.units));
 
 export function createStore() {
-  const saved = loadLocal('jobs', null);
-  const jobs = saved?.length ? saved : [defaultJob()];
   const base = defaultMachine();
   const stored = loadLocal('machine', {});
   const machine = { ...base, ...stored, head: { ...base.head, ...stored.head } };
+  const saved = loadLocal('jobs', null);
+  const validSaved = Array.isArray(saved)
+    ? saved.filter(j => {
+        try {
+          planFor(j, machine);
+          return true;
+        } catch {
+          return false;
+        }
+      })
+    : [];
+  const jobs = validSaved.length ? validSaved : [defaultJob()];
   const job = jobs[0];
 
   let state = {
@@ -53,10 +63,13 @@ export function createStore() {
     return list;
   };
 
-  // The message goes too: an offer to undo only holds until the next change.
-  const show = (next, extra = {}) => set({
-    job: next, jobs: keep(next), plan: planFor(next, state.machine), proposal: null, proposed: [], toast: null, ...extra,
-  });
+  // Validate and compute plan before persisting so invalid jobs are never saved.
+  const show = (next, extra = {}) => {
+    const plan = planFor(next, state.machine);
+    set({
+      job: next, jobs: keep(next), plan, proposal: null, proposed: [], toast: null, ...extra,
+    });
+  };
 
   const stillThere = (next, editing) => (
     editing === 'left' || editing === 'right' || next.openings.some(o => o.id === editing) ? editing : null);
@@ -126,8 +139,9 @@ export function createStore() {
     },
     editMachine(patch) {
       const next = { ...state.machine, ...patch };
+      const plan = planFor(state.proposal ?? state.job, next);
       saveLocal('machine', next);
-      set({ machine: next, plan: planFor(state.proposal ?? state.job, next) });
+      set({ machine: next, plan });
     },
     editHead(patch) {
       this.editMachine({ head: { ...state.machine.head, ...patch } });
