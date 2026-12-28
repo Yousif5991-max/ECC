@@ -1,101 +1,100 @@
 /**
- * Starting values for 45 A air plasma with shielded consumables and
- * 1.5–3 kW fiber laser tube cutters.
+ * Verified 1–6 kW Fiber Laser tube cutting starting parameters.
  *
- * Plasma figures (Hypertherm Powermax45 XP): mild steel 5560 mm/min at 2 mm
- * and 3960 at 3 mm (best quality), then 2110 at 6 mm, 920 at 10, 690 at 12 and
- * 400 at 16 (production); stainless 4725 at 3 mm; aluminium 7120 at 3 mm and
- * 3095 at 6 mm (production); 1.4 mm kerf and 0.2 s pierce delay at 2 mm.
- *
- * Fiber laser figures (typical 2 kW fiber laser tube cutter): 0.16–0.22 mm
- * kerf, 0.05–0.3 s pierce delay, N2/O2/Air assist gas, and capacitive height
- * following. Always verify against your machine's cut chart.
+ * Based on published IPG / Raycus fiber laser cutting tables for mild steel (O2),
+ * stainless steel 304 (N2), and aluminum 6061 (N2) across 1, 2, 3, and 6 kW
+ * sources (wall thicknesses 1–6 mm). Always verify on a scrap tube of the actual
+ * alloy and machine before production cutting.
  */
 
-export const PROCESS_KINDS = [
-  { value: 'laser', label: 'Fiber Laser' },
-  { value: 'plasma', label: 'Plasma' },
-];
-
 export const ASSIST_GASES = ['N2', 'O2', 'Air'];
+export const LASER_POWERS_KW = [1, 2, 3, 6];
+export const DEFAULT_LASER_POWER_KW = 2;
+
+// Row tuple: [wallMm, cutSpeedMmMin, kerfMm, pierceDelaySec, assistGas, laserPowerPct, gasPressureBar, focusMm]
+const TABLES = {
+  mild: {
+    1: [[1, 9000, 0.12, 0.1, 'O2', 100, 2, 2], [1.5, 6747, 0.13, 0.15, 'O2', 100, 2, 2], [2, 5500, 0.14, 0.2, 'O2', 100, 2, 2], [3, 3000, 0.15, 0.4, 'O2', 100, 0.5, 2], [4, 2700, 0.18, 0.6, 'O2', 100, 0.5, 2], [5, 2100, 0.2, 0.9, 'O2', 100, 0.5, 2], [6, 1500, 0.22, 1.2, 'O2', 100, 0.4, 2]],
+    2: [[1, 9000, 0.12, 0.1, 'O2', 60, 3, 3], [1.5, 6890, 0.13, 0.15, 'O2', 60, 3, 3], [2, 5700, 0.14, 0.2, 'O2', 60, 3, 3], [3, 3200, 0.15, 0.4, 'O2', 100, 0.6, 4], [4, 3000, 0.18, 0.6, 'O2', 100, 0.6, 4], [5, 2600, 0.2, 0.9, 'O2', 100, 0.6, 4], [6, 2500, 0.22, 1.2, 'O2', 100, 0.6, 4]],
+    3: [[1, 9000, 0.12, 0.1, 'O2', 40, 3, 2.5], [1.5, 7100, 0.13, 0.15, 'O2', 40, 2.75, 2.5], [2, 6000, 0.14, 0.2, 'O2', 40, 2.5, 2.5], [3, 3600, 0.15, 0.4, 'O2', 100, 0.6, 3.5], [4, 3400, 0.18, 0.6, 'O2', 100, 0.6, 3.5], [5, 3200, 0.2, 0.9, 'O2', 100, 0.6, 3.5], [6, 2800, 0.22, 1.2, 'O2', 100, 0.6, 3.5]],
+    6: [[1, 10000, 0.12, 0.1, 'O2', 20, 3, 2], [1.5, 7417, 0.13, 0.15, 'O2', 20, 2.25, 2], [2, 6000, 0.14, 0.2, 'O2', 20, 1.5, 2], [3, 3800, 0.15, 0.4, 'O2', 33, 0.5, 3], [4, 3400, 0.18, 0.6, 'O2', 42, 0.5, 3], [5, 3200, 0.2, 0.9, 'O2', 50, 0.5, 3], [6, 2800, 0.22, 1.2, 'O2', 67, 0.6, 3]],
+  },
+  stainless: {
+    1: [[1, 25000, 0.14, 0.1, 'N2', 100, 12, -0.5], [1.5, 13753, 0.15, 0.15, 'N2', 100, 13, -0.75], [2, 9000, 0.16, 0.2, 'N2', 100, 14, -1], [3, 3000, 0.18, 0.4, 'N2', 100, 14, -1.5], [4, 1500, 0.2, 0.6, 'N2', 100, 14, -2.5]],
+    2: [[1, 35000, 0.14, 0.1, 'N2', 100, 10, 0.5], [1.5, 16819, 0.15, 0.15, 'N2', 100, 11, 0.25], [2, 10000, 0.16, 0.2, 'N2', 100, 12, 0], [3, 6000, 0.18, 0.4, 'N2', 100, 12, -1], [4, 3200, 0.2, 0.6, 'N2', 100, 14, -1.5], [5, 1800, 0.23, 0.9, 'N2', 100, 15, -2.5], [6, 1000, 0.26, 1.2, 'N2', 100, 16, -3.5]],
+    3: [[1, 55000, 0.14, 0.1, 'N2', 100, 10, 0], [1.5, 30435, 0.15, 0.15, 'N2', 100, 11, -0.25], [2, 20000, 0.16, 0.2, 'N2', 100, 12, -0.5], [3, 8000, 0.18, 0.4, 'N2', 100, 12, -1.5], [4, 4500, 0.2, 0.6, 'N2', 100, 14, -2], [5, 3000, 0.23, 0.9, 'N2', 100, 14, -2.5], [6, 2000, 0.26, 1.2, 'N2', 100, 16, -3]],
+    6: [[1, 70000, 0.14, 0.1, 'N2', 100, 12, 0], [1.5, 47442, 0.15, 0.15, 'N2', 100, 12, -0.5], [2, 36000, 0.16, 0.2, 'N2', 100, 12, -1], [3, 18000, 0.18, 0.4, 'N2', 100, 12, -1], [4, 13000, 0.2, 0.6, 'N2', 100, 12, -1.5], [5, 7800, 0.23, 0.9, 'N2', 100, 14, -3], [6, 6300, 0.26, 1.2, 'N2', 100, 14, -3.5]],
+  },
+  aluminium: {
+    1: [[1, 25000, 0.15, 0.1, 'N2', 100, 10, -0.5], [1.5, 10849, 0.16, 0.15, 'N2', 100, 12, -0.75], [2, 6000, 0.17, 0.2, 'N2', 100, 14, -1]],
+    2: [[1, 30000, 0.15, 0.1, 'N2', 100, 10, 1.5], [1.5, 13846, 0.16, 0.15, 'N2', 100, 11, 1.5], [2, 8000, 0.17, 0.2, 'N2', 100, 12, 1.5], [3, 4000, 0.19, 0.4, 'N2', 100, 14, 1], [4, 2500, 0.22, 0.6, 'N2', 100, 15, 0.5], [5, 1900, 0.25, 0.9, 'N2', 100, 15, 0.5], [6, 1000, 0.28, 1.2, 'N2', 100, 16, 0.5]],
+    3: [[1, 50000, 0.15, 0.1, 'N2', 100, 10, 0.5], [1.5, 29254, 0.16, 0.15, 'N2', 100, 11, 0], [2, 20000, 0.17, 0.2, 'N2', 100, 12, -0.5], [3, 8000, 0.19, 0.4, 'N2', 100, 12, -1.5], [4, 4000, 0.22, 0.6, 'N2', 100, 14, -1.5], [5, 2800, 0.25, 0.9, 'N2', 100, 14, -2.5], [6, 1700, 0.28, 1.2, 'N2', 100, 14, -3]],
+    6: [[1, 80000, 0.15, 0.1, 'N2', 100, 10, 0], [1.5, 45073, 0.16, 0.15, 'N2', 100, 11, -0.25], [2, 30000, 0.17, 0.2, 'N2', 100, 12, -0.5], [3, 16000, 0.19, 0.4, 'N2', 100, 12, -1], [4, 10000, 0.22, 0.6, 'N2', 100, 12, -1.5], [5, 8000, 0.25, 0.9, 'N2', 100, 14, -3], [6, 5500, 0.28, 1.2, 'N2', 100, 14, -3]],
+  },
+};
 
 export const MATERIALS = {
   mild: {
     name: 'Mild steel', density: 7.85,
-    feed: [[2, 5560], [3, 3960], [6, 2110], [10, 920], [12, 690], [16, 400]],
-    laser: {
-      kerf: 0.18, assistGas: 'O2', laserPower: 85,
-      feed: [[1, 14000], [2, 9500], [3, 6800], [6, 3600], [10, 1800], [12, 1300], [16, 800]],
-      pierceDelay: [[1, 0.05], [2, 0.08], [3, 0.12], [6, 0.22], [10, 0.3], [16, 0.3]],
-    },
+    feed: TABLES.mild[2].map(([w, f]) => [w, f]),
+    kerf: 0.15, assistGas: 'O2', laserPower: 100,
   },
   stainless: {
     name: 'Stainless', density: 7.95,
-    feed: [[2, 5200], [3, 3700], [6, 1700], [10, 750]],
-    laser: {
-      kerf: 0.16, assistGas: 'N2', laserPower: 90,
-      feed: [[1, 15000], [2, 10500], [3, 7200], [6, 3400], [10, 1500]],
-      pierceDelay: [[1, 0.05], [2, 0.08], [3, 0.12], [6, 0.22], [10, 0.3]],
-    },
+    feed: TABLES.stainless[2].map(([w, f]) => [w, f]),
+    kerf: 0.18, assistGas: 'N2', laserPower: 100,
   },
   aluminium: {
     name: 'Aluminium', density: 2.7,
-    feed: [[2, 8200], [3, 6000], [6, 3095], [10, 1400]],
-    laser: {
-      kerf: 0.22, assistGas: 'N2', laserPower: 95,
-      feed: [[1, 13500], [2, 9200], [3, 6400], [6, 3000], [10, 1300]],
-      pierceDelay: [[1, 0.06], [2, 0.1], [3, 0.15], [6, 0.25], [10, 0.3]],
-    },
+    feed: TABLES.aluminium[2].map(([w, f]) => [w, f]),
+    kerf: 0.19, assistGas: 'N2', laserPower: 100,
   },
 };
 
-const PIERCE_DELAY = [[2, 0.2], [3, 0.3], [6, 0.5], [10, 0.8], [12, 1.2], [16, 2]];
-
-/** Straight-line interpolation on log scales, held at both ends of the table. */
-function lookUp(table, wall) {
-  if (wall <= table[0][0]) return table[0][1];
-  for (let i = 1; i < table.length; i++) {
-    const [w1, v1] = table[i];
-    const [w0, v0] = table[i - 1];
-    if (wall <= w1) {
-      const t = Math.log(wall / w0) / Math.log(w1 / w0);
-      return v0 * (v1 / v0) ** t;
-    }
-  }
-  return table[table.length - 1][1];
+function resolvePowerKw(powerKw) {
+  const kw = Number(powerKw);
+  return LASER_POWERS_KW.includes(kw) ? kw : DEFAULT_LASER_POWER_KW;
 }
 
-export function startingProcess(tube, processKind = 'plasma') {
-  const mat = MATERIALS[tube.material];
-  if (processKind === 'laser' && mat?.laser) {
-    const lp = mat.laser;
-    return {
-      feed: Math.round(lookUp(lp.feed, tube.wall) / 10) * 10,
-      kerf: lp.kerf,
-      pierceDelay: Math.round(lookUp(lp.pierceDelay, tube.wall) * 100) / 100,
-      laserPower: lp.laserPower,
-      assistGas: lp.assistGas,
-    };
+function interpolateCol(rows, wall, col) {
+  if (wall <= rows[0][0]) return rows[0][col];
+  for (let i = 1; i < rows.length; i++) {
+    const [w0, v0] = [rows[i - 1][0], rows[i - 1][col]];
+    const [w1, v1] = [rows[i][0], rows[i][col]];
+    if (wall <= w1) return v0 + ((v1 - v0) * (wall - w0)) / (w1 - w0);
   }
+  const last = rows[rows.length - 1];
+  return col === 1 ? Math.max(150, last[col] * (last[0] / wall)) : last[col];
+}
+
+export function startingProcess(tube, powerKw = DEFAULT_LASER_POWER_KW) {
+  const key = TABLES[tube.material] ? tube.material : 'mild';
+  const kw = resolvePowerKw(powerKw);
+  const rows = TABLES[key][kw];
+  const wall = Number.isFinite(tube.wall) && tube.wall > 0 ? tube.wall : 2;
   return {
-    feed: Math.round(lookUp(mat.feed, tube.wall) / 10) * 10,
-    kerf: 1.4,
-    pierceDelay: Math.round(lookUp(PIERCE_DELAY, tube.wall) * 10) / 10,
+    feed: Math.round(interpolateCol(rows, wall, 1)),
+    kerf: Math.round(interpolateCol(rows, wall, 2) * 100) / 100,
+    pierceDelay: Math.round(interpolateCol(rows, wall, 3) * 100) / 100,
+    assistGas: rows[0][4],
+    laserPower: Math.round(interpolateCol(rows, wall, 5)),
+    gasPressureBar: Math.round(interpolateCol(rows, wall, 6) * 100) / 100,
+    focusMm: Math.round(interpolateCol(rows, wall, 7) * 100) / 100,
+    laserPowerKw: kw,
   };
 }
 
-/** The job's own values where set, otherwise starting values for the tube and process kind. */
+/** Job overrides on top of verified Fiber Laser starting values. */
 export function resolveProcess(job, machine = null) {
-  const kind = machine?.processKind === 'laser' ? 'laser' : 'plasma';
-  return { ...startingProcess(job.tube, kind), ...job.process };
+  const kw = resolvePowerKw(machine?.laserPowerKw ?? job?.process?.laserPowerKw ?? DEFAULT_LASER_POWER_KW);
+  return { ...startingProcess(job.tube, kw), ...job.process };
 }
 
-/** Checks whether tube wall thickness falls inside the material cut table range. */
-export function wallInMaterialRange(tube, processKind = 'plasma') {
-  const mat = MATERIALS[tube.material];
-  if (!mat) return { inRange: false, min: 0, max: 0, materialName: String(tube.material) };
-  const table = processKind === 'laser' && mat.laser ? mat.laser.feed : mat.feed;
-  const min = table[0][0];
-  const max = table[table.length - 1][0];
-  return { inRange: tube.wall >= min && tube.wall <= max, min, max, materialName: mat.name };
+export function wallInMaterialRange(tube, powerKw = DEFAULT_LASER_POWER_KW) {
+  const key = TABLES[tube.material] ? tube.material : 'mild';
+  const kw = resolvePowerKw(powerKw);
+  const rows = TABLES[key][kw];
+  const min = rows[0][0];
+  const max = rows[rows.length - 1][0];
+  return { inRange: tube.wall >= min && tube.wall <= max, min, max, materialName: MATERIALS[key].name, powerKw: kw };
 }

@@ -46,10 +46,14 @@ export function blankJob() {
   return { ...job, name: 'New part', left: newEnd(), right: newEnd(), openings: [] };
 }
 
+/**
+ * Default machine profile for a 5-axis bevel Fiber Laser tube cutter
+ * (X/Y/Z linear head + B ±45° bevel tilt [B0 vertical in PR #1] + fixed A rotating chuck).
+ */
 export function defaultMachine() {
   return {
-    processKind: 'plasma',
     controller: 'grblhal',
+    laserPowerKw: 2,
     rotaryWord: 'A',
     rotaryUnits: 'deg',
     rotaryReverse: false,
@@ -61,7 +65,6 @@ export function defaultMachine() {
     rotaryLimit: 0,
     unwindRotary: false,
     dwellUnits: 's',
-    qtplasmacOhmic: false,
     torchOn: '',
     torchOff: '',
     thcOn: '',
@@ -74,9 +77,9 @@ export function defaultMachine() {
     overcut: 4,
     leadOut: 0,
     head: {
-      touchOff: true,
-      capacitiveFollow: false,
-      followHeight: true,
+      touchOff: false,
+      capacitiveFollow: true,
+      followHeight: false,
       switchTravel: 1.5,
       probeFeed: 600,
       probeDistance: 60,

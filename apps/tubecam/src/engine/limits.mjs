@@ -6,7 +6,7 @@ const OPENING = {
   size: [2, 600], length: [2, 4000], width: [2, 600], sides: [3, 12], angle: [30, 90], turn: [-180, 180],
   count: [1, 100], pitch: [1, 6000], at: [0, 360], offset: [-400, 400],
 };
-const PROCESS = { feed: [100, 20000], kerf: [0.2, 6], pierceDelay: [0, 10] };
+const PROCESS = { feed: [100, 80000], kerf: [0.1, 6], pierceDelay: [0, 10] };
 
 export const MAX_TOTAL_CUTS = 200;
 

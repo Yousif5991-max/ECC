@@ -179,6 +179,8 @@ function takeSize(p, set, type, noun) {
   if (/square/.test(noun[0]) && !set.length) {
     set.length = p.length(rx`(${L})`);
     set.width = set.length;
+  } else if (type === 'slot' && set.length === undefined && set.width === undefined) {
+    set.length = p.length(rx`([#~]${N})`, rx`(${L})`);
   }
 }
 

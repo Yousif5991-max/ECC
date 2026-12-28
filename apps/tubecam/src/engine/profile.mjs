@@ -148,19 +148,23 @@ function rectProfile({ width, height, corner, wall }) {
 /** Validates tube dimensions at the engine boundary. Throws RangeError on invalid values. */
 export function validateTube(tube) {
   if (!tube || typeof tube !== 'object') throw new RangeError('Tube dimensions are missing.');
-  if (!Number.isFinite(tube.wall) || tube.wall <= 0) throw new RangeError('Tube wall thickness must be a positive number.');
-  if (tube.length !== undefined && (!Number.isFinite(tube.length) || tube.length <= 0)) {
-    throw new RangeError('Tube length must be a positive number.');
+  if (!Number.isFinite(tube.wall) || tube.wall <= 0 || tube.wall > 200) {
+    throw new RangeError('Tube wall thickness must be a positive number up to 200 mm.');
+  }
+  if (tube.length !== undefined && (!Number.isFinite(tube.length) || tube.length <= 0 || tube.length > 50000)) {
+    throw new RangeError('Tube length must be a positive number up to 50000 mm.');
   }
   if (tube.shape === 'round') {
-    if (!Number.isFinite(tube.od) || tube.od <= 0) throw new RangeError('Tube outer diameter must be a positive number.');
+    if (!Number.isFinite(tube.od) || tube.od <= 0 || tube.od > 2000) {
+      throw new RangeError('Tube outer diameter must be a positive number up to 2000 mm.');
+    }
     if (tube.wall >= tube.od / 2) throw new RangeError('Tube wall thickness must be less than half the outer diameter.');
     return;
   }
   if (tube.shape === 'square' || tube.shape === 'rect') {
     const height = tube.shape === 'square' ? tube.width : tube.height;
-    if (!Number.isFinite(tube.width) || tube.width <= 0 || !Number.isFinite(height) || height <= 0) {
-      throw new RangeError('Tube width and height must be positive numbers.');
+    if (!Number.isFinite(tube.width) || tube.width <= 0 || tube.width > 2000 || !Number.isFinite(height) || height <= 0 || height > 2000) {
+      throw new RangeError('Tube width and height must be positive numbers up to 2000 mm.');
     }
     if (tube.wall >= Math.min(tube.width, height) / 2) {
       throw new RangeError('Tube wall thickness must be less than half the smallest side.');

@@ -556,7 +556,10 @@ export class TubeView {
     if (!at) {
       this.simActiveTorch = false;
       this.simPiercing = false;
+      this.torch.setState({ h: machine.head.clearance, torch: false, flicker: 0 });
+      this.sparks.clear();
       this.#simulatedMesh(new Set());
+      this.#invalidate();
       return;
     }
 
@@ -607,30 +610,32 @@ export class TubeView {
     const firing = at.torch && !finished;
     this.simActiveTorch = firing;
     this.simPiercing = firing && (at.step.type === 'pierce' || at.step.type === 'lower');
-    this.torch.setProcessKind(machine.processKind);
     this.torch.setState({ h: at.level + at.h - under, torch: firing, flicker });
 
     if (firing && !jump && !calm()) {
       this.sparks.emit(this.torch.position, {
-        kind: machine.processKind,
         piercing: this.simPiercing,
-        count: machine.processKind === 'laser' ? 14 : 10,
+        count: 14,
       });
     }
 
-    // Smoothly track the cutting head in Follow or Macro mode while keeping user orbit & zoom completely free!
-    if ((this.camMode === 'follow' || this.camMode === 'macro') && !this.tween && !this.look.flat) {
+    // Keep the cutting head tightly in frame in Follow or Macro mode (even at 5x-10x speed) while keeping user orbit & zoom free.
+    if ((this.camMode === 'follow' || this.camMode === 'macro') && !this.look.flat) {
       const desired = this.torch.position;
-      const alpha = jump ? 1 : 0.14;
-      const dx = (desired.x - this.controls.target.x) * alpha;
-      const dy = (desired.y - this.controls.target.y) * alpha;
-      const dz = (desired.z - this.controls.target.z) * alpha;
-      this.controls.target.x += dx;
-      this.controls.target.y += dy;
-      this.controls.target.z += dz;
-      this.camera.position.x += dx;
-      this.camera.position.y += dy;
-      this.camera.position.z += dz;
+      if (this.tween) {
+        this.tween.to.target.copy(desired);
+      } else {
+        const alpha = jump ? 1 : (this.camMode === 'macro' ? 0.85 : 0.45);
+        const dx = (desired.x - this.controls.target.x) * alpha;
+        const dy = (desired.y - this.controls.target.y) * alpha;
+        const dz = (desired.z - this.controls.target.z) * alpha;
+        this.controls.target.x += dx;
+        this.controls.target.y += dy;
+        this.controls.target.z += dz;
+        this.camera.position.x += dx;
+        this.camera.position.y += dy;
+        this.camera.position.z += dz;
+      }
     }
 
     this.#invalidate();

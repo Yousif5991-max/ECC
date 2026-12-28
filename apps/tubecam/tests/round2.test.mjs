@@ -26,7 +26,7 @@ test('R2 #1: default initial retract uses G53 machine Z; unset safeZ with touchO
   const firstZ = defLines.filter(l => !l.startsWith('(')).find(l => /Z/.test(l));
   assert.ok(firstZ.startsWith('G53 G0 Z0.000'), `expected G53 G0 Z0.000, got ${firstZ}`);
 
-  const unsetLines = programFor(createPlan(defaultJob(), M({ safeZ: null }, { touchOff: true }))).lines.map(l => l.text);
+  const unsetLines = programFor(createPlan(defaultJob(), M({ safeZ: null }, { capacitiveFollow: false, touchOff: true }))).lines.map(l => l.text);
   const firstTravel = unsetLines.findIndex(l => /^G0 [XYABC]/.test(l));
   const beforeTravel = unsetLines.slice(0, firstTravel).filter(l => !l.startsWith('('));
   assert.ok(!beforeTravel.some(l => /^G0 Z/.test(l)), 'must not emit unsafe work-coord G0 Z before touch-off');

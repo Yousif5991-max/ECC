@@ -1,5 +1,5 @@
 /**
- * Process-aware cutting head (Fiber Laser or Plasma) on a floating Z carriage,
+ * Fiber Laser cutting head on a floating Z carriage with ceramic sensor ring,
  * plus a zero-allocation GPU spark particle emitter.
  * The head group's origin is the nozzle tip on the tube surface.
  */
@@ -82,83 +82,70 @@ export function createTorch() {
   });
   const gasCone = new Mesh(new CylinderGeometry(0.9, 3.4, 1, 20, 1, true), gasMat);
 
-  const plasmaTex = radialTexture([
-    [0, 'rgba(255,255,255,1)'],
-    [0.16, 'rgba(214,232,255,0.88)'],
-    [0.42, 'rgba(120,160,255,0.24)'],
-    [1, 'rgba(80,110,255,0)'],
-  ]);
   const laserTex = radialTexture([
     [0, 'rgba(255,255,255,1)'],
-    [0.12, 'rgba(255,248,210,0.96)'],
-    [0.32, 'rgba(120,230,255,0.34)'],
+    [0.12, 'rgba(255,248,210,0.92)'],
+    [0.32, 'rgba(120,230,255,0.28)'],
     [1, 'rgba(40,180,255,0)'],
   ]);
   const glowMat = new SpriteMaterial({
-    map: plasmaTex, blending: AdditiveBlending, depthWrite: false, transparent: true,
+    map: laserTex, blending: AdditiveBlending, depthWrite: false, transparent: true, opacity: 0.4,
   });
   const glow = new Sprite(glowMat);
-  glow.scale.setScalar(34);
+  glow.scale.setScalar(9);
 
-  const light = new PointLight(0xbcd4ff, 0, 180, 1.55);
+  const light = new PointLight(0xfff0cc, 0, 95, 2);
   light.position.y = 3;
   group.add(torch, carriage, arc, sheath, gasCone, glow, light);
 
-  let mode = 'plasma';
-  group.setProcessKind = kind => {
-    mode = kind === 'laser' ? 'laser' : 'plasma';
-    const isLaser = mode === 'laser';
-    nozzleMat.color.setHex(isLaser ? 0xd87a4a : 0xc98f4e);
-    nozzleMat.roughness = isLaser ? 0.2 : 0.28;
-    markMat.color.setHex(isLaser ? 0x0ea5e9 : 0xd9480f);
-    ceramic.visible = isLaser;
-    arcMat.color.setHex(isLaser ? 0xf0fdff : 0xeaf3ff);
-    sheathMat.color.setHex(isLaser ? 0x38bdf8 : 0x7cb8ff);
-    glowMat.map = isLaser ? laserTex : plasmaTex;
-    glowMat.needsUpdate = true;
-    light.color.setHex(isLaser ? 0xfff0cc : 0xbcd4ff);
-  };
+  // Fiber Laser head styling (copper nozzle, ceramic capacitive ring, cyan-white beam)
+  nozzleMat.color.setHex(0xd87a4a);
+  nozzleMat.roughness = 0.2;
+  markMat.color.setHex(0x0ea5e9);
+  ceramic.visible = true;
+  arcMat.color.setHex(0xf0fdff);
+  sheathMat.color.setHex(0x38bdf8);
+
+  group.setProcessKind = () => {};
 
   /** h: carriage height above the surface. The head itself cannot go below 0. */
   group.setState = ({ h, torch: on, flicker = 1 }) => {
-    const isLaser = mode === 'laser';
     const tip = Math.max(0, h);
     torch.position.y = tip;
     carriage.position.y = h;
     arc.visible = on;
     sheath.visible = on;
-    gasCone.visible = on && isLaser;
+    gasCone.visible = on;
     glow.visible = on;
-    light.intensity = on ? (isLaser ? 12500 : 9500) * flicker : 0;
+    // Calibrated point-light and glow sprite so Macro close-up stays crisp without whiteout
+    light.intensity = on ? 1850 * flicker : 0;
 
     const beamLen = Math.max(0.5, tip + 3.2);
-    arc.scale.set(isLaser ? 0.28 : 1.0, beamLen, isLaser ? 0.28 : 1.0);
+    arc.scale.set(0.28, beamLen, 0.28);
     arc.position.y = tip - beamLen / 2;
 
-    sheath.scale.set(isLaser ? 0.45 : 1.0, beamLen, isLaser ? 0.45 : 1.0);
+    sheath.scale.set(0.45, beamLen, 0.45);
     sheath.position.y = tip - beamLen / 2;
-    sheathMat.opacity = (isLaser ? 0.5 : 0.32) * flicker;
+    sheathMat.opacity = 0.42 * flicker;
 
     gasCone.scale.set(1, Math.max(0.6, tip + 1.2), 1);
     gasCone.position.y = tip - Math.max(0.6, tip + 1.2) / 2;
-    gasMat.opacity = 0.1 + 0.08 * flicker;
+    gasMat.opacity = 0.08 + 0.06 * flicker;
 
-    glowMat.opacity = (isLaser ? 0.85 : 0.75) + 0.2 * flicker;
-    glow.scale.setScalar((isLaser ? 22 : 30) + (isLaser ? 5 : 7) * flicker);
+    glowMat.opacity = on ? 0.36 + 0.14 * flicker : 0;
+    glow.scale.setScalar(8.5 + 2.2 * flicker);
   };
 
   group.disposeTextures = () => {
-    plasmaTex.dispose();
     laserTex.dispose();
   };
 
-  group.setProcessKind('plasma');
   group.setState({ h: 15, torch: false });
   return group;
 }
 
 /**
- * Zero-allocation GPU spark particle system for realistic Fiber Laser and Plasma cutting.
+ * Zero-allocation GPU spark particle system for realistic Fiber Laser cutting.
  * Sprays directional molten sparks with gravity, velocity spread, and heat-color cooling.
  */
 export function createSparkSystem(maxSparks = 420) {
@@ -199,10 +186,10 @@ export function createSparkSystem(maxSparks = 420) {
   let cursor = 0;
   let activeCount = 0;
 
-  const emit = (origin, { kind = 'plasma', piercing = false, count = 12 } = {}) => {
-    const isLaser = kind === 'laser';
-    const speedBase = isLaser ? 360 : 210;
-    const speedSpan = isLaser ? 340 : 240;
+  const emit = (origin, { piercing = false, count = 14 } = {}) => {
+    const isLaser = true;
+    const speedBase = 360;
+    const speedSpan = 340;
     for (let n = 0; n < count; n++) {
       const i = cursor;
       cursor = (cursor + 1) % maxSparks;

@@ -1,6 +1,6 @@
 # TubeCAM
 
-Design tube parts in 3D and write the G-code for a 3-axis tube cutter: X along the tube, a rotary axis, and a floating plasma head.
+Design tube parts in 3D and write G-code for a 5-axis Fiber Laser tube cutter: X/Y/Z linear head (with B ±45° bevel axis at B0 vertical in PR #1), fixed rotary chuck (A/B/C/Y), and capacitive height following.
 
 Status: the interface is ready for review. There is no APK yet; the Android shell comes after the interface is approved.
 
@@ -19,12 +19,10 @@ Open `dist/preview.html`. It is a single file that works offline. Wide windows c
 - End cuts: straight, miter at any angle up to 75 degrees, or a saddle that fits another tube.
 - Openings: round, slot, rectangle, polygon and branch holes, repeated along or around the tube.
 - Requests in plain words. Common ones are read on the device; the rest go to Claude with your own API key. Every change is shown on the tube before it is applied.
-- A simulation of touch-off, pierce, cut and lift that plays the same steps the G-code is written from.
-- G-code for GRBL 1.1, grblHAL and FluidNC, LinuxCNC with QtPlasmaC, and Mach3 or Mach4.
+- Interactive 3D Fiber Laser simulation (unrestricted zoom, orbit/pan, Follow/Macro/Machine camera presets, PBR steel reflections, dynamic sparks, cooling molten kerf trail, and falling offcuts) driven from the exact same steps as the G-code.
+- G-code for CypTube / FSCUT, Siemens 840D (`.mpf`), Fanuc 31i / 0i, Beckhoff TwinCAT CNC, grblHAL / FluidNC, GRBL 1.1, LinuxCNC, and Mach3 / Mach4.
 
-The torch stays upright, so an angle is cut by moving along and turning the tube together. On square and rectangular tube the edges lean near the corners, and the app says by how much.
-
-Feed, kerf and pierce delay start from published 45 A air plasma figures and are estimates between them. Check them against your torch's cut chart, and dry run every new program with the torch off.
+Verified 1–6 kW fiber laser cutting tables (IPG / Raycus starting parameters) provide feed, kerf, pierce delay, assist gas (N2 / O2 / Air), pressure, and focus notes. Confirm against your machine's cut chart and dry run every new program with the laser disabled.
 
 ## Code
 

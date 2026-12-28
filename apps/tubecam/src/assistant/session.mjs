@@ -52,8 +52,9 @@ export function createSession(store, ask = askClaude) {
         return;
       }
       if (!hasKey()) {
-        update(id, { by: 'device', ops: device.ops, missed: device.missed });
-        if (!device.ops.length || !show(id)) update(id, { state: 'needs-key' });
+        const hasPartialEmptyAdd = device.missed.length > 0 && device.ops.some(op => op.op === 'add' && Object.keys(op.set ?? {}).length === 0);
+        update(id, { by: 'device', ops: hasPartialEmptyAdd ? [] : device.ops, missed: device.missed });
+        if (hasPartialEmptyAdd || !device.ops.length || !show(id)) update(id, { state: 'needs-key' });
         return;
       }
     } catch (error) {

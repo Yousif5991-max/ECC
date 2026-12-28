@@ -159,7 +159,7 @@ export function toMachine(profile, path) {
 }
 
 function endContour(profile, depth, side, length) {
-  const steps = Math.max(120, Math.ceil(profile.perimeter / WRAP_STEP));
+  const steps = Math.min(4000, Math.max(120, Math.ceil(profile.perimeter / WRAP_STEP)));
   const dir = side === 'left' ? 1 : -1;
   return Array.from({ length: steps + 1 }, (_, i) => {
     const s = (dir * i * profile.perimeter) / steps;

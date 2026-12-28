@@ -7,6 +7,7 @@ import { MAX_TOTAL_CUTS } from './limits.mjs';
 import { ASSIST_GASES, wallInMaterialRange } from './materials.mjs';
 
 const DEG = 180 / Math.PI;
+const MAX_VALID_FEED = 1e6;
 
 const CUT_ERRORS = {
   'wider-than-tube': 'This opening is wider than the tube. Make it narrower, or measure its width around the curve.',
@@ -15,18 +16,30 @@ const CUT_ERRORS = {
   'kerf-collapse': 'Kerf offset collapses or inverts this opening. Make it larger or reduce kerf.',
   'invalid-opening': 'This opening has invalid dimensions.',
   'invalid-end-angle': 'End cut angle is out of range (miter 0–75°, saddle 30–90°).',
+  'invalid-end-type': 'Unsupported end cut type. Use straight, miter, saddle, or none.',
   'too-many-cuts': `Too many cuts; maximum allowed is ${MAX_TOTAL_CUTS}.`,
 };
 
-function boxOf(profile, cut) {
-  const pts = cut.path ?? cut.contour;
-  const ds = pts.map(p => wrapS(profile, p.s - cut.centre.s));
+function boxOfPoints(profile, centreS, pts) {
+  const ds = pts.map(p => wrapS(profile, p.s - centreS));
   const xs = pts.map(p => p.x);
-  return { s: cut.centre.s, half: Math.max(...ds.map(Math.abs)), x0: Math.min(...xs), x1: Math.max(...xs) };
+  return { s: centreS, half: Math.max(...ds.map(Math.abs)), x0: Math.min(...xs), x1: Math.max(...xs) };
+}
+
+function boxesOverlap(profile, a, b) {
+  const sGap = Math.abs(wrapS(profile, a.s - b.s));
+  return !(sGap >= a.half + b.half || a.x0 >= b.x1 || b.x0 >= a.x1);
+}
+
+function boxGap(profile, a, b) {
+  const ds = Math.max(0, Math.abs(wrapS(profile, a.s - b.s)) - (a.half + b.half));
+  const dx = Math.max(0, Math.max(a.x0 - b.x1, b.x0 - a.x1));
+  return Math.hypot(ds, dx);
 }
 
 const isPos = v => typeof v === 'number' && Number.isFinite(v) && v > 0;
 const isNonNeg = v => typeof v === 'number' && Number.isFinite(v) && v >= 0;
+const strTrim = v => (typeof v === 'string' ? v.trim() : '');
 
 export function runChecks({ job, machine, process, profile, ends, cuts, steps }, len) {
   const out = [];
@@ -39,11 +52,9 @@ export function runChecks({ job, machine, process, profile, ends, cuts, steps },
 
   for (const cut of cuts) if (cut.error) add('error', cut.source, CUT_ERRORS[cut.error] ?? cut.error);
 
-  const isLaser = machine.processKind === 'laser';
-  const capacitive = isLaser && Boolean(machine.head?.capacitiveFollow);
-  const qtplasmacManaged = machine.controller === 'linuxcnc' && !isLaser && Boolean(machine.qtplasmacOhmic);
+  const capacitive = Boolean(machine.head?.capacitiveFollow);
 
-  // Controller, units, rotary axis, and custom torch/THC validation
+  // Controller, units, rotary axis, and custom laser/follower M-code validation
   const post = CONTROLLERS[machine.controller];
   if (!post) {
     add('error', 'machine', `Unknown controller: ${machine.controller}.`);
@@ -51,7 +62,7 @@ export function runChecks({ job, machine, process, profile, ends, cuts, steps },
     if (machine.controller === 'grbl') {
       add('error', 'machine', `GRBL 1.1 only supports rotary axis Y (not ${machine.rotaryWord}).`);
     } else if (machine.controller === 'linuxcnc') {
-      add('error', 'machine', `LinuxCNC (QtPlasmaC) requires an angular rotary axis (A, B, or C), not ${machine.rotaryWord}.`);
+      add('error', 'machine', `LinuxCNC requires an angular rotary axis (A, B, or C), not ${machine.rotaryWord}.`);
     } else {
       add('error', 'machine', `Controller ${post.name} does not support rotary axis ${machine.rotaryWord}.`);
     }
@@ -71,10 +82,10 @@ export function runChecks({ job, machine, process, profile, ends, cuts, steps },
     if (err) add('error', 'machine', err);
   }
   if (post) {
-    const effOn = (machine.torchOn?.trim() || post.on).toUpperCase();
-    const effOff = (machine.torchOff?.trim() || post.off).toUpperCase();
+    const effOn = (strTrim(machine.torchOn) || post.on).toUpperCase();
+    const effOff = (strTrim(machine.torchOff) || post.off).toUpperCase();
     if (effOn === effOff) {
-      add('error', 'machine', `Torch off ("${effOff}") cannot be the same as torch on ("${effOn}").`);
+      add('error', 'machine', `Laser off ("${effOff}") cannot be the same as laser on ("${effOn}").`);
     }
   }
 
@@ -101,18 +112,18 @@ export function runChecks({ job, machine, process, profile, ends, cuts, steps },
   if (!isPos(head.probeDistance)) add('error', 'head', 'Probe search distance must be a positive number.');
   if (!isPos(head.plungeFeed)) add('error', 'head', 'Plunge feed must be a positive number.');
 
-  // Process parameter validation
-  if (!isPos(process.feed)) add('error', 'tube', 'Cutting feed rate must be a positive number.');
+  // Process parameter validation (Fiber Laser)
+  if (!isPos(process.feed) || process.feed < 1 || process.feed > MAX_VALID_FEED) {
+    add('error', 'tube', `Cutting feed rate must be between 1 and ${MAX_VALID_FEED} mm/min.`);
+  }
   if (!isNonNeg(process.kerf)) add('error', 'tube', 'Kerf width must be zero or positive.');
   if (!isNonNeg(process.pierceDelay)) add('error', 'tube', 'Pierce delay must be zero or positive.');
-  if (isLaser) {
-    const pwr = process.laserPower;
-    if (pwr !== undefined && (!Number.isFinite(pwr) || pwr < 1 || pwr > 100)) {
-      add('error', 'tube', 'Laser power must be between 1% and 100%.');
-    }
-    if (process.assistGas !== undefined && !ASSIST_GASES.includes(process.assistGas)) {
-      add('error', 'tube', `Unsupported assist gas: ${process.assistGas}. Use N2, O2, or Air.`);
-    }
+  const pwr = process.laserPower;
+  if (pwr !== undefined && (!Number.isFinite(pwr) || pwr < 1 || pwr > 100)) {
+    add('error', 'tube', 'Laser power must be between 1% and 100%.');
+  }
+  if (process.assistGas !== undefined && !ASSIST_GASES.includes(process.assistGas)) {
+    add('error', 'tube', `Unsupported assist gas: ${process.assistGas}. Use N2, O2, or Air.`);
   }
 
   // Head height cross-checks
@@ -123,10 +134,10 @@ export function runChecks({ job, machine, process, profile, ends, cuts, steps },
     add('error', 'head', `Clearance (${len(head.clearance)}) must be greater than pierce height (${len(head.pierceHeight)}).`);
   }
 
-  // THC / capacitive follower vs programmatic Z height-following conflict warning
-  const hasActiveThc = Boolean(machine.thcOn?.trim()) || capacitive;
-  if (hasActiveThc && head.followHeight) {
-    add('warn', 'head', 'Both height control (THC / capacitive follower) and Z height-following are active; turn off Z height-following if your controller adjusts Z automatically during cuts.');
+  // Capacitive follower vs programmatic Z height-following conflict warning
+  const hasActiveFollower = Boolean(strTrim(machine.thcOn)) || capacitive;
+  if (hasActiveFollower && head.followHeight) {
+    add('warn', 'head', 'Both capacitive height follower and programmed Z height-following are active; turn off Z height-following so the controller manages standoff cleanly.');
   }
 
   // Mach3 G31 silent probe miss reminder
@@ -204,8 +215,27 @@ export function runChecks({ job, machine, process, profile, ends, cuts, steps },
     }
   }
 
-  // Dynamic probe distance check
-  if (head.touchOff && !capacitive && !qtplasmacManaged && steps?.length && isPos(head.probeDistance)) {
+  // Rotary & Z cutting-speed demand vs machine rapid limits
+  if (steps?.length && isPos(machine.rapidA) && isPos(machine.rapidZ)) {
+    let maxRotaryDegMin = 0;
+    let maxZMmMin = 0;
+    for (const step of steps) {
+      if (step.type !== 'cut') continue;
+      const dt = step.t1 - step.t0;
+      if (dt <= 0) continue;
+      maxRotaryDegMin = Math.max(maxRotaryDegMin, (Math.abs(step.to.a - step.from.a) / dt) * 60);
+      maxZMmMin = Math.max(maxZMmMin, (Math.abs(step.to.h - step.from.h) / dt) * 60);
+    }
+    if (maxRotaryDegMin > machine.rapidA) {
+      add('warn', 'machine', `Cutting rotary speed (${Math.round(maxRotaryDegMin)} °/min) exceeds rotary rapid limit (${machine.rapidA} °/min); reduce feed rate on small-diameter tubes.`);
+    }
+    if (maxZMmMin > machine.rapidZ) {
+      add('warn', 'machine', `Cutting Z speed (${Math.round(maxZMmMin)} mm/min) exceeds Z rapid limit (${machine.rapidZ} mm/min).`);
+    }
+  }
+
+  // Dynamic probe distance check (when mechanical touch-off is explicitly used)
+  if (head.touchOff && !capacitive && steps?.length && isPos(head.probeDistance)) {
     let maxRequired = 0;
     for (const step of steps) {
       if (step.type === 'probe' && step.requiredProbe) {
@@ -213,11 +243,11 @@ export function runChecks({ job, machine, process, profile, ends, cuts, steps },
       }
     }
     if (maxRequired > head.probeDistance) {
-      add('warn', 'head', `Search distance (${len(head.probeDistance)}) is shorter than the ${len(maxRequired)} needed to reach the lowest face; G-code automatically extends probe travel.`);
+      add('error', 'head', `Probe search distance (${len(head.probeDistance)}) is shorter than required travel (${len(Math.ceil(maxRequired))}) to reach the tube.`);
     }
   }
 
-  // Stock allowance note when end-cut lead-ins extend outside [0, length]
+  // Stock allowance notice when end-cut lead-in extends past tube ends
   let extraLeft = 0;
   let extraRight = 0;
   for (const cut of cuts) {
@@ -231,13 +261,15 @@ export function runChecks({ job, machine, process, profile, ends, cuts, steps },
     const sides = [];
     if (extraLeft > 0.1) sides.push(`${len(Math.ceil(extraLeft))} on the left`);
     if (extraRight > 0.1) sides.push(`${len(Math.ceil(extraRight))} on the right`);
-    add('info', 'tube', `End-cut lead-in probing extends into scrap; leave at least ${sides.join(' and ')} of extra stock.`);
+    add('info', 'tube', `End-cut lead-in extends into scrap; leave at least ${sides.join(' and ')} of extra stock.`);
   }
 
-  // Opening bounds, end-cut collision, and pairwise overlap checks
+  // Opening bounds, end-cut collision, and pairwise overlap checks (both nominal contour AND kerf-compensated path)
   const openings = cuts.filter(c => c.kind === 'opening' && !c.error);
-  const boxes = openings.map(cut => boxOf(profile, cut));
+  const pathBoxes = openings.map(cut => boxOfPoints(profile, cut.centre.s, cut.path ?? cut.contour));
+  const nominalBoxes = openings.map(cut => boxOfPoints(profile, cut.centre.s, cut.contour ?? cut.path));
   const effKerf = isNonNeg(process.kerf) ? process.kerf : 0;
+  const thinWebLimit = Math.max(2, tube.wall);
   openings.forEach((cut, i) => {
     const pts = cut.path ?? cut.contour;
     if (pts.some(p => p.x < 0 || p.x > tube.length)) {
@@ -247,13 +279,18 @@ export function runChecks({ job, machine, process, profile, ends, cuts, steps },
       const inside = side === 'left' ? 1 : -1;
       const gap = Math.min(...pts.map(p => inside * (p.x - ends[side].at(p.s))));
       if (gap < effKerf) add('error', cut.source, `Runs into the ${side} end cut.`);
+      else if (gap < thinWebLimit) add('warn', cut.source, `Thin web (${len(gap)}) between opening and ${side} end cut — risk of heat distortion.`);
     }
     if (!tooManyCuts) {
       for (let k = i + 1; k < openings.length; k++) {
-        const a = boxes[i];
-        const b = boxes[k];
-        const apart = Math.abs(wrapS(profile, a.s - b.s)) >= a.half + b.half || a.x0 >= b.x1 || b.x0 >= a.x1;
-        if (!apart) add('error', cut.source, 'Overlaps another opening.');
+        if (boxesOverlap(profile, nominalBoxes[i], nominalBoxes[k]) || boxesOverlap(profile, pathBoxes[i], pathBoxes[k])) {
+          add('error', cut.source, 'Overlaps another opening.');
+        } else {
+          const web = boxGap(profile, nominalBoxes[i], nominalBoxes[k]);
+          if (web < thinWebLimit) {
+            add('warn', cut.source, `Thin web (${len(web)}) between adjacent openings — risk of heat distortion.`);
+          }
+        }
       }
     }
   });
@@ -267,15 +304,22 @@ export function runChecks({ job, machine, process, profile, ends, cuts, steps },
       add('warn', opening.id, 'Branch hole intersection assumes a flat face on rectangular tube; verify fit near corners.');
     }
     const narrow = openingMinWidth(opening);
-    if (!isLaser && narrow > effKerf * 1.2 && narrow < tube.wall * 1.5) {
-      add('warn', opening.id, `Under 1.5 times the ${len(tube.wall)} wall. Plasma openings this small usually come out tapered.`);
+    if (narrow > effKerf * 1.2 && narrow < tube.wall * 1.5) {
+      add('warn', opening.id, `Small fiber-laser feature (under 1.5× the ${len(tube.wall)} wall) — reduce speed/power or use center pierce to avoid heat buildup.`);
     }
   }
 
+  // Back-wall burn-through / internal-slag risk warning for small-bore tubes or high-power thin-wall cuts
+  const bore = (profile.kind === 'round' ? tube.od : Math.min(tube.width, tube.shape === 'square' ? tube.width : tube.height)) - 2 * tube.wall;
+  const kw = process.laserPowerKw ?? machine.laserPowerKw ?? 2;
+  if (cuts.some(c => !c.error) && (bore <= 35 || (bore <= 55 && tube.wall <= 2) || (kw >= 3 && tube.wall <= 2))) {
+    add('warn', 'tube', `Back-wall burn-through and internal slag risk (small bore ${len(Math.max(0, bore))} or high power on thin wall) — use internal anti-spatter/purge or reduce duty cycle.`);
+  }
+
   // Material wall-thickness table range warning
-  const wallRange = wallInMaterialRange(tube, machine.processKind);
+  const wallRange = wallInMaterialRange(tube, kw);
   if (!wallRange.inRange) {
-    add('warn', 'tube', `Wall thickness (${len(tube.wall)}) is outside the ${wallRange.materialName} cut table (${len(wallRange.min)}–${len(wallRange.max)}). Check your cut chart.`);
+    add('warn', 'tube', `Wall thickness (${len(tube.wall)}) is outside the ${wallRange.materialName} ${wallRange.powerKw} kW cut table (${len(wallRange.min)}–${len(wallRange.max)}). Check your cut chart.`);
   }
 
   // Rectangular tube bevel angle check

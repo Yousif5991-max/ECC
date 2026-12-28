@@ -173,7 +173,7 @@ test('inverse-time feed keeps the torch speed constant over the metal', () => {
 });
 
 test('height follows a rectangular tube as it turns', () => {
-  const plan = createPlan(job({ tube: { ...defaultJob().tube, shape: 'rect', width: 60, height: 40, corner: 6 } }), defaultMachine());
+  const plan = createPlan(job({ tube: { ...defaultJob().tube, shape: 'rect', width: 60, height: 40, corner: 6 } }), { ...defaultMachine(), head: { ...defaultMachine().head, followHeight: true } });
   const heights = readMoves(programFor(plan), 30, 'A').filter(m => m.mode === 'G93').map(m => m.to.Z);
   near(Math.min(...heights), 1.5, 0.01, 'cut height on the top flat');
   near(Math.max(...heights), 1.5 + plan.profile.maxRadius - 20, 0.05, 'highest at the corner');
@@ -184,8 +184,9 @@ test('height follows a rectangular tube as it turns', () => {
 test('each controller gets its own dialect', () => {
   const text = changes => programFor(createPlan(defaultJob(), { ...defaultMachine(), ...changes })).lines.map(l => l.text);
   const linux = text({ controller: 'linuxcnc' });
-  assert.ok(linux.includes('#<tube_cut>=1') && linux.includes('M3 $0 S1') && !linux.some(l => l.startsWith('G4')));
-  assert.ok(text({ controller: 'mach' }).some(l => l.startsWith('G31 Z')));
+  assert.ok(linux.some(l => /^M3 S\d+/.test(l)) && linux.some(l => l.startsWith('G4 P')));
+  const machTouch = programFor(createPlan(defaultJob(), { ...defaultMachine(), controller: 'mach', head: { ...defaultMachine().head, capacitiveFollow: false, touchOff: true } })).lines.map(l => l.text);
+  assert.ok(machTouch.some(l => l.startsWith('G31 Z')));
   assert.ok(text({ controller: 'grbl', rotaryWord: 'Y' }).some(l => /^G1 .*Y-?\d/.test(l)));
   assert.ok(text({ units: 'in' }).includes('G20 G90 G94'));
   for (const line of linux) assert.match(line, /^[\x20-\x7e]+$/);

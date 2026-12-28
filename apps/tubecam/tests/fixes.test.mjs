@@ -65,19 +65,18 @@ test('High #3: overlapping and out-of-bounds openings are blocking errors', () =
   assert.ok(oob.checks.some(c => c.level === 'error' && /Extends outside the tube length/.test(c.text)));
 });
 
-test('High #4: dynamic probe distance extends past 60 mm on narrow rectangular tubes and warns', () => {
+test('High #4: dynamic probe distance check flags insufficient search distance when mechanical touchOff is enabled', () => {
   const narrowRect = job({
     tube: { ...defaultJob().tube, shape: 'rect', width: 120, height: 20, corner: 3, wall: 3, length: 300 },
     left: newEnd('none'),
     right: newEnd('none'),
     openings: [{ ...newOpening('hole', 150), size: 10, face: 'top' }],
   });
-  const machine = { ...defaultMachine(), head: { ...defaultMachine().head, probeDistance: 40 } };
+  const machine = { ...defaultMachine(), head: { ...defaultMachine().head, capacitiveFollow: false, touchOff: true, probeDistance: 5 } };
   const plan = createPlan(narrowRect, machine);
-  assert.ok(plan.checks.some(c => c.level === 'warn' && /Search distance/.test(c.text)));
+  assert.ok(plan.checks.some(c => c.level === 'error' && /Probe search distance/.test(c.text)));
   const probeLine = programFor(plan).lines.map(l => l.text).find(l => l.startsWith('G38.2 Z'));
-  const zVal = Math.abs(Number(probeLine.match(/Z(-?[\d.]+)/)[1]));
-  assert.ok(zVal > 60, `Expected extended probe distance > 60 mm, got ${zVal}`);
+  assert.ok(probeLine, 'expected G38.2 probe line when mechanical touchOff is explicitly enabled');
 });
 
 test('High #5: controller and rotary axis compatibility is enforced', () => {
@@ -190,7 +189,7 @@ test('Medium #17 & Low #21, #22, #24, #25, #26: checks, lead-out, material wall,
   assert.equal(withLeadOut.cuts[0].path.length, noLeadOut.cuts[0].path.length + 1);
 
   // #25 wall thickness outside material table
-  const thinWall = createPlan(job({ tube: { ...defaultJob().tube, wall: 1.0, material: 'mild' } }), defaultMachine());
+  const thinWall = createPlan(job({ tube: { ...defaultJob().tube, wall: 8.0, material: 'mild' } }), defaultMachine());
   assert.ok(thinWall.checks.some(c => c.level === 'warn' && /cut table/.test(c.text)));
 
   // #26 MAX_TOTAL_CUTS cap

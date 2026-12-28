@@ -3,7 +3,7 @@
  *
  * Openings are closed and run anticlockwise seen from outside. With the offset
  * always taken to the left of travel, the waste is on the left and the part on
- * the right, which is the square side of a standard plasma swirl.
+ * the right for clean fiber-laser kerf compensation.
  */
 
 import { wrapS } from './profile.mjs';
@@ -39,7 +39,7 @@ function localOutline(cut) {
   }
 
   if (cut.type === 'polygon') {
-    if (!Number.isFinite(cut.size) || cut.size <= 0 || !Number.isFinite(cut.sides) || cut.sides < 3) {
+    if (!Number.isFinite(cut.size) || cut.size <= 0 || !Number.isFinite(cut.sides) || cut.sides < 3 || cut.sides > 128) {
       throw new RangeError('invalid-opening');
     }
     const sides = Math.round(cut.sides);
@@ -119,8 +119,8 @@ export function openingInstances(profile, cut) {
   if (profile.kind === 'rect' && cut.offset !== undefined && !Number.isFinite(cut.offset)) throw new RangeError('invalid-opening');
   const count = Math.max(1, Math.round(cut.count ?? 1));
   const aroundRaw = Math.max(1, Math.round(cut.around ?? 1));
-  const around = profile.kind === 'rect' && aroundRaw > 1 ? Math.min(aroundRaw, 4) : aroundRaw;
-  if (count * around > MAX_TOTAL_CUTS) throw new RangeError('too-many-cuts');
+  if (profile.kind === 'rect' && aroundRaw > 4) throw new RangeError('too-many-cuts');
+  if (count * aroundRaw > MAX_TOTAL_CUTS) throw new RangeError('too-many-cuts');
 
   const turn = (cut.type === 'hole' || cut.type === 'branch' ? 0 : cut.turn ?? 0) * RAD;
   const cos = Math.cos(turn);
@@ -176,7 +176,7 @@ export function endDepth(profile, end) {
   if (end.type === 'miter') {
     if (end.angle < 0 || end.angle > 75) throw new RangeError('invalid-end-angle');
     raw = (phi, r) => -Math.tan(lean) * local(phi, r).along;
-  } else {
+  } else if (end.type === 'saddle') {
     if (end.angle < 30 || end.angle > 90) throw new RangeError('invalid-end-angle');
     if (!Number.isFinite(end.mate) || end.mate <= 0) throw new RangeError('mate-too-narrow');
     const header = end.mate / 2;
@@ -191,6 +191,8 @@ export function endDepth(profile, end) {
         throw new RangeError('mate-too-narrow');
       }
     }
+  } else {
+    throw new RangeError('invalid-end-type');
   }
 
   const depth = s => {
