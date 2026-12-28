@@ -1,4 +1,4 @@
-/** Plays the program: machine position, what it is doing, and a timeline of the cuts. */
+/** Plays the program: machine position, interactive camera presets & zoom, what it is doing, and a timeline of the cuts. */
 
 import { useEffect, useMemo, useState } from 'preact/hooks';
 import { sampleSteps } from '../engine/program.mjs';
@@ -9,8 +9,15 @@ import { html, useStore } from './h.mjs';
 
 const DOING = {
   travel: 'Moving over', probe: 'Touching off', lift: 'Lifting to pierce', pierce: 'Piercing',
-  lower: 'Lowering to cut', cut: 'Cutting', retract: 'Lifting clear',
+  lower: 'Lowering to cut', cut: 'Cutting', retract: 'Lifting clear', unwind: 'Unwinding rotary',
 };
+
+const CAM_PRESETS = [
+  { value: 'free', label: 'Free' },
+  { value: 'follow', label: 'Follow' },
+  { value: 'macro', label: 'Macro' },
+  { value: 'machine', label: 'Full' },
+];
 
 export function usePlayer(player) {
   const [state, setState] = useState(player.get());
@@ -27,12 +34,13 @@ function nameOf(cut, job) {
   return cut.copies > 1 ? `${name} ${cut.copy + 1} of ${cut.copies}` : name;
 }
 
-export function SimulatePanel({ player }) {
+export function SimulatePanel({ player, viewApi }) {
   const [{ plan, machine }] = useStore();
   const { time, duration, playing, speed } = usePlayer(player);
+  const [camMode, setCamMode] = useState('free');
   const { units } = machine;
 
-  /** When the torch is burning, one block per cut. */
+  /** When the beam/torch is burning, one block per cut. */
   const blocks = useMemo(() => {
     const byCut = new Map();
     for (const step of plan.steps) {
@@ -55,6 +63,11 @@ export function SimulatePanel({ player }) {
   const show = (mm, digits = units === 'in' ? 3 : 1) => toShown(mm, units).toFixed(digits);
   const axis = (name, unit, value) => html`<div><dt><span>${name}</span><span>${unit}</span></dt><dd>${value}</dd></div>`;
 
+  const chooseCam = mode => {
+    setCamMode(mode === 'machine' ? 'free' : mode);
+    viewApi?.current?.setCameraMode?.(mode);
+  };
+
   return html`<div class="panel fixed">
     <dl class="window dro">
       ${axis('X', units, show(at.x))}
@@ -66,6 +79,13 @@ export function SimulatePanel({ player }) {
     <div class="state" data-torch=${at.torch && !done ? 'on' : 'off'}>
       <i /><b>${done ? 'Finished' : DOING[at.step.type]}</b><span>${done ? '' : nameOf(cut, plan.job)}</span>
       <time>${clock(time)} / ${clock(duration)}</time>
+    </div>
+    <div class="sim-cam">
+      <${Segmented} label="Camera mode" value=${camMode} onChange=${chooseCam} options=${CAM_PRESETS} />
+      <div class="sim-zoom">
+        <${IconButton} icon="zoomOut" label="Zoom out" onClick=${() => viewApi?.current?.zoomBy?.(1.35)} />
+        <${IconButton} icon="zoomIn" label="Zoom in" onClick=${() => viewApi?.current?.zoomBy?.(0.74)} />
+      </div>
     </div>
     <div class="track">
       <svg class="blocks" viewBox=${`0 0 ${duration} 12`} preserveAspectRatio="none" aria-hidden="true">

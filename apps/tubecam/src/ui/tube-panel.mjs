@@ -3,7 +3,7 @@
 import { useEffect, useRef } from 'preact/hooks';
 import { COMMON_SIZES } from '../engine/defaults.mjs';
 import { processLimit, tubeLimit } from '../engine/limits.mjs';
-import { MATERIALS } from '../engine/materials.mjs';
+import { ASSIST_GASES, MATERIALS, PROCESS_KINDS } from '../engine/materials.mjs';
 import { bare } from '../state/format.mjs';
 import { Choice, Notice, NumberField, Segmented } from './controls.mjs';
 import { html, useStore } from './h.mjs';
@@ -60,13 +60,23 @@ export function TubePanel() {
       <div><dt>Inside</dt><dd>${bare(plan.profile.width - 2 * tube.wall, units)} ${units}</dd></div>
     </dl>
     <h2 class="sub">Cutting</h2>
+    <${Choice} label="Process" value=${machine.processKind ?? 'plasma'}
+      onChange=${processKind => store.editMachine({ processKind, head: { ...machine.head, capacitiveFollow: processKind === 'laser', touchOff: processKind === 'laser' ? false : machine.head.touchOff } })}
+      options=${PROCESS_KINDS} />
     <p class="hint">${Object.keys(job.process).length
       ? html`You have changed these for this part. <button type="button" class="link" onClick=${() => store.edit({ process: {} })}>Use the starting values</button>`
-      : 'Starting values for 45 A air plasma at this wall. Check them against your torch\u2019s cut chart.'}</p>
+      : machine.processKind === 'laser'
+        ? 'Starting values for a 2 kW fiber laser tube cutter at this wall. Verify against your cut chart.'
+        : 'Starting values for 45 A air plasma at this wall. Check them against your torch\u2019s cut chart.'}</p>
+    ${machine.processKind === 'laser' && html`<${Choice} label="Assist gas" value=${plan.process.assistGas ?? 'N2'}
+      onChange=${assistGas => store.edit({ process: { ...job.process, assistGas } })}
+      options=${ASSIST_GASES.map(g => ({ value: g, label: g }))} />`}
     <div class="rows">
       ${setting('feed', 'Feed', { kind: 'rate', note: 'Along the metal' })}
-      ${setting('kerf', 'Kerf width', { step: 0.1 })}
+      ${setting('kerf', 'Kerf width', { step: machine.processKind === 'laser' ? 0.02 : 0.1 })}
       ${setting('pierceDelay', 'Pierce delay', { kind: 'seconds' })}
+      ${machine.processKind === 'laser' && html`<${NumberField} label="Laser power" kind="percent" value=${plan.process.laserPower ?? 85} min=${1} max=${100} step=${5}
+        onChange=${laserPower => store.edit({ process: { ...job.process, laserPower } })} />`}
     </div>
   </div>`;
 }

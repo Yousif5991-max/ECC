@@ -1,16 +1,34 @@
 /**
- * Prints the program for a controller.
+ * Prints the program for a controller (Plasma or Fiber Laser).
  *
- * Cutting moves use G93 inverse-time feed: F is feed / distance, so the torch
+ * Cutting moves use G93 inverse-time feed: F is feed / distance, so the head
  * keeps the same speed over the metal whether X, the rotary or both are moving.
  * G93 needs an F word on every G1.
  */
 
 const RAD = Math.PI / 180;
+const MIN_G93_DIST = 1e-4;
 
 export const CONTROLLERS = {
-  grbl: { name: 'GRBL 1.1', extension: 'nc', rotary: 'Y', allowedRotaries: ['Y'], probe: 'G38.2', on: 'M3 S1000', off: 'M5', dwell: true, setup: [] },
+  cypcut: {
+    name: "CypTube / FSCUT (TubesT, Bodor, Han's, Penta, DNE)", extension: 'nc', rotary: 'A', allowedRotaries: ['A', 'B', 'C', 'Y'],
+    probe: 'G38.2', on: 'M3 S850', off: 'M5', followerOn: 'M100', followerOff: 'M101', dwell: true, setup: [],
+  },
+  siemens: {
+    name: 'Siemens 840D (Trumpf, Bystronic, Tecoi, Cutlite Penta)', extension: 'mpf', rotary: 'A', allowedRotaries: ['A', 'B', 'C'],
+    probe: 'G38.2', on: 'M3 S850', off: 'M5', followerOn: 'M100', followerOff: 'M101', dwell: true, setup: [],
+  },
+  fanuc: {
+    name: 'Fanuc 31i / 0i (Mazak, Amada, Nukon, Soco, Ficep)', extension: 'nc', rotary: 'A', allowedRotaries: ['A', 'B', 'C'],
+    probe: 'G31', on: 'M3 S850', off: 'M5', followerOn: 'M100', followerOff: 'M101', dwell: true, setup: [],
+    header: ['%', 'O0001'], footer: ['%'],
+  },
+  beckhoff: {
+    name: 'Beckhoff TwinCAT (BLM, Cy Laser, SLTL)', extension: 'nc', rotary: 'A', allowedRotaries: ['A', 'B', 'C', 'Y'],
+    probe: 'G38.2', on: 'M3 S850', off: 'M5', followerOn: 'M100', followerOff: 'M101', dwell: true, setup: [],
+  },
   grblhal: { name: 'grblHAL / FluidNC', extension: 'nc', rotary: 'A', allowedRotaries: ['A', 'B', 'C', 'Y'], probe: 'G38.2', on: 'M3 S1000', off: 'M5', dwell: true, setup: [] },
+  grbl: { name: 'GRBL 1.1', extension: 'nc', rotary: 'Y', allowedRotaries: ['Y'], probe: 'G38.2', on: 'M3 S1000', off: 'M5', dwell: true, setup: [] },
   linuxcnc: {
     name: 'LinuxCNC (QtPlasmaC)', extension: 'ngc', rotary: 'A', allowedRotaries: ['A', 'B', 'C'], probe: 'G38.2', on: 'M3 $0 S1', off: 'M5 $0',
     dwell: false, setup: ['#<tube_cut>=1'],
@@ -73,7 +91,8 @@ function formats(machine, profile) {
   const digits = inch ? 4 : 3;
   const turn = machine.rotaryReverse ? -1 : 1;
   const fixed = (v, d) => {
-    const text = v.toFixed(d);
+    const safe = Number.isFinite(v) ? v : 0;
+    const text = safe.toFixed(d);
     return Number(text) === 0 ? (0).toFixed(d) : text;
   };
   const len = v => fixed(v * scale, digits);
@@ -96,19 +115,41 @@ function formatDwell(controller, delay, dwellUnits = 's') {
   return trimmed === '-0' ? '0' : trimmed;
 }
 
+/** Derive async M65 P<n> from M62 P<n> when thcOff is left blank so THC shuts off without motion stall. */
+function resolveThcOff(thcOn, thcOff) {
+  if (thcOff) return thcOff;
+  const m = thcOn.match(/^M62\s+(P\d+)$/i);
+  return m ? `M65 ${m[1].toUpperCase()}` : '';
+}
+
 /** What the operator should know before starting, at the top of the file. */
 function notes(job, machine, process, cuts) {
   const word = machine.rotaryWord;
+  const isLaser = machine.processKind === 'laser';
+  const capacitive = isLaser && Boolean(machine.head.capacitiveFollow);
+  const qtplasmacManaged = machine.controller === 'linuxcnc' && !isLaser && Boolean(machine.qtplasmacOhmic);
+  const useTouchOff = Boolean(machine.head.touchOff) && !capacitive && !qtplasmacManaged;
+  const powerPct = Number.isFinite(process.laserPower) ? Math.min(100, Math.max(1, process.laserPower)) : 85;
+  const gas = process.assistGas || 'N2';
+
   const out = [
     `TubeCAM - ${job.name}`,
     `Tube ${sizeText(job.tube)} mm, part length ${job.tube.length} mm`,
+    ...(isLaser ? [`Process: Fiber Laser (4-axis X/Y/Z head + ${word} rotary chuck) - Power ${powerPct}%, Assist gas ${gas}, Kerf ${process.kerf} mm`] : []),
     `X0 is the left tip of the part. ${word}0 is the top of the tube. Set work zeros in G54.`,
-    machine.head.touchOff
-      ? 'Z is set by touch-off at every pierce. Home Z and verify probe travel reaches the tube from safe Z.'
-      : 'Set Z0 on the top of the tube before starting.',
+    capacitive
+      ? 'Z standoff is managed by the capacitive height follower (mechanical G38.2 touch-off suppressed).'
+      : qtplasmacManaged
+        ? 'Touch-off, pierce height, and plunge are managed by LinuxCNC QtPlasmaC (manual G38.2/G92 suppressed).'
+        : useTouchOff
+          ? 'Z is set by touch-off at every pierce. Home Z and verify probe travel reaches the tube from safe Z.'
+          : 'Set Z0 on the top of the tube before starting.',
   ];
-  if (machine.head.touchOff) {
+  if (useTouchOff) {
     out.push('Touch-off sets a Z-only G92 offset (G92.1 is omitted to preserve X/rotary zeros); confirm with a dry run on your controller.');
+  }
+  if (Number.isFinite(machine.workpieceOffsetX) && machine.workpieceOffsetX > 0) {
+    out.push(`Workpiece offset from chuck jaws: ${machine.workpieceOffsetX} mm.`);
   }
   const post = CONTROLLERS[machine.controller];
   if (post && !post.dwell) out.push(`Set PIERCE_DELAY to ${process.pierceDelay} s in the QtPlasmaC material.`);
@@ -134,25 +175,46 @@ export function writeGcode({ job, machine, process, profile, cuts, steps }) {
   const post = CONTROLLERS[machine.controller] ?? CONTROLLERS.grblhal;
   const { inch, fixed, len, rate, rotary } = formats(machine, profile);
   const word = machine.rotaryWord;
+  const isLaser = machine.processKind === 'laser';
+  const capacitive = isLaser && Boolean(machine.head.capacitiveFollow);
+  const qtplasmacManaged = machine.controller === 'linuxcnc' && !isLaser && Boolean(machine.qtplasmacOhmic);
+  const useTouchOff = Boolean(machine.head.touchOff) && !capacitive && !qtplasmacManaged;
+
+  const powerPct = Number.isFinite(process.laserPower) ? Math.min(100, Math.max(1, process.laserPower)) : 85;
+  const sWord = Math.round(powerPct * 10);
+  const defaultOn = isLaser
+    ? (machine.controller === 'grbl' || machine.controller === 'grblhal' ? `M4 S${sWord}` : `M3 S${sWord}`)
+    : post.on;
+
   const safeCode = (kind, raw, fallback) => (!validateCustomCode(kind, raw) && raw?.trim()) ? raw.trim() : fallback;
-  const torchOn = safeCode('torchOn', machine.torchOn, post.on);
+  const torchOn = safeCode('torchOn', machine.torchOn, defaultOn);
   const rawOff = safeCode('torchOff', machine.torchOff, post.off);
   const torchOff = rawOff === torchOn ? post.off : rawOff;
-  const thcOn = safeCode('thcOn', machine.thcOn, '');
-  const thcOff = safeCode('thcOff', machine.thcOff, '');
+  const defaultFollowerOn = capacitive ? (post.followerOn || '') : '';
+  const defaultFollowerOff = capacitive ? (post.followerOff || '') : '';
+  const thcOn = safeCode('thcOn', machine.thcOn, defaultFollowerOn);
+  const thcOff = resolveThcOff(thcOn, safeCode('thcOff', machine.thcOff, defaultFollowerOff));
+
+  const safeFeed = Number.isFinite(process.feed) && process.feed > 0 ? process.feed : 1000;
+  const safeProbeFeed = Number.isFinite(machine.head.probeFeed) && machine.head.probeFeed > 0 ? machine.head.probeFeed : 600;
+  const safePlungeFeed = Number.isFinite(machine.head.plungeFeed) && machine.head.plungeFeed > 0 ? machine.head.plungeFeed : 1500;
 
   const lines = [];
   const add = (text, step) => lines.push({
     text, op: step?.op ?? -1, t0: step?.t0 ?? 0, t1: step?.t1 ?? 0,
   });
 
+  for (const text of post.header ?? []) add(text);
   for (const text of notes(job, machine, process, cuts)) add(comment(text));
   for (const text of post.setup) add(text);
   // Emit units before path-blending tolerance so G64 P matches G20/G21.
   add(`${inch ? 'G20' : 'G21'} G90 G94`);
   add('G54');
   if (machine.controller === 'linuxcnc') add(inch ? 'G64 P0.002' : 'G64 P0.05');
-  else if (machine.controller === 'mach') add('G64');
+  else if (machine.controller === 'mach' || machine.controller === 'siemens' || machine.controller === 'beckhoff') add('G64');
+  if (isLaser) {
+    add(comment(`Fiber Laser 4-axis (X/Y/Z head + ${word} chuck): S${sWord} (${powerPct}%) Assist gas: ${process.assistGas || 'N2'}`));
+  }
 
   const last = {};
   const axes = pos => {
@@ -165,25 +227,30 @@ export function writeGcode({ job, machine, process, profile, cuts, steps }) {
   };
 
   const { head } = machine;
-  // Ensure torch is off and Z is retracted safely before any rapid X/rotary move.
+  const top = profile.at(0).z;
+  // Ensure beam/torch is off and Z is retracted safely before any rapid X/rotary move.
   add(torchOff);
   if (Number.isFinite(machine.safeZ)) {
     add(comment('Safe machine-Z retract before first rapid move'));
     add(`G53 G0 Z${len(machine.safeZ)}`);
-  } else if (!head.touchOff) {
-    const initZ = len(head.clearance);
+  } else if (!useTouchOff) {
+    const cornerSafe = head.clearance + Math.max(0, profile.maxRadius - top);
+    const initZ = len(cornerSafe);
     last.Z = initZ;
-    add(comment('Retract Z to safe clearance before first rapid move'));
+    add(comment('Retract Z to safe clearance above max tube radius before first rapid move'));
     add(`G0 Z${initZ}`);
   } else {
-    add(comment('Safe Z not set: confirm torch is parked clear of tube before first rapid move'));
+    add(comment('Safe Z not set: confirm head is parked clear of tube before first rapid move'));
+  }
+  if (isLaser && word !== 'Y') {
+    add(comment('4-axis centerline lock: center Y axis over tube'));
+    add('G0 Y0');
   }
 
-  const top = profile.at(0).z;
   for (const step of steps) {
     const cut = cuts[step.op];
     // Without touch-off, heights are referred to the top of the tube.
-    const base = head.touchOff ? 0 : step.level - top;
+    const base = useTouchOff ? 0 : step.level - top;
     const { to } = step;
     const height = len(base + to.h);
     switch (step.type) {
@@ -202,14 +269,19 @@ export function writeGcode({ job, machine, process, profile, cuts, steps }) {
         break;
       }
       case 'probe': {
+        if (!useTouchOff) break;
         const dist = step.probeDistance ?? head.probeDistance;
         add('G91', step);
-        add(`${post.probe} Z${len(-dist)} F${rate(head.probeFeed)}`, step);
+        add(`${post.probe} Z${len(-dist)} F${rate(safeProbeFeed)}`, step);
+        if (machine.controller === 'mach') {
+          add(comment('Verify G31 probe tripped before firing; use G28.1 home-switch touch-off if Mach3 continues silently on miss'), step);
+        }
         add('G90', step);
         add(`G92 Z${len(-head.switchTravel)}`, step);
         break;
       }
       case 'lift':
+        if (qtplasmacManaged) break;
         last.Z = height;
         add(`G0 Z${height}`, step);
         break;
@@ -220,18 +292,23 @@ export function writeGcode({ job, machine, process, profile, cuts, steps }) {
         }
         break;
       case 'lower':
-        last.Z = height;
-        add(`G1 Z${height} F${rate(head.plungeFeed)}`, step);
+        if (!qtplasmacManaged) {
+          last.Z = height;
+          add(`G1 Z${height} F${rate(safePlungeFeed)}`, step);
+        }
         if (thcOn) add(thcOn, step);
         add('G93', step);
         break;
       case 'cut': {
+        const dist = Number.isFinite(step.d) ? step.d : 0;
+        if (dist <= 0) break;
+        const safeDist = Math.max(dist, MIN_G93_DIST);
         const move = axes([
           ['X', len(to.x)],
           [word, rotary(to.a)],
           ...(head.followHeight ? [['Z', height]] : []),
         ]);
-        if (move) add(`G1 ${move} F${fixed(process.feed / step.d, 3)}`, step);
+        if (move) add(`G1 ${move} F${fixed(safeFeed / safeDist, 3)}`, step);
         break;
       }
       case 'retract':
@@ -239,16 +316,20 @@ export function writeGcode({ job, machine, process, profile, cuts, steps }) {
         if (thcOff) add(thcOff, step);
         add(torchOff, step);
         add('G94', step);
-        add(`G0 Z${height}`, step);
+        if (!qtplasmacManaged) add(`G0 Z${height}`, step);
         break;
       default:
         throw new Error(`Unknown step: ${step.type}`);
     }
   }
-  // Do not emit G92.1 unconditionally so operator X/rotary G92 offsets are preserved.
-  if (head.touchOff) {
+  // Park Z in machine coordinates at program end when safeZ is configured; never emit G92.1 so X/rotary zeros stay intact.
+  if (Number.isFinite(machine.safeZ)) {
+    add(`G53 G0 Z${len(machine.safeZ)}`);
+  }
+  if (useTouchOff) {
     add(comment('Touch-off left a Z-only G92 offset active; G92.1 omitted to preserve G54/X/rotary zeros (dry-run to confirm on your controller)'));
   }
   add('M30');
+  for (const text of post.footer ?? []) add(text);
   return { lines, extension: post.extension };
 }

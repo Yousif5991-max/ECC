@@ -1,11 +1,11 @@
-/** Lighting and tube materials. */
+/** High-fidelity workshop PBR lighting and tube materials. */
 
 import {
   BackSide, Color, DoubleSide, Mesh, MeshBasicMaterial, MeshStandardMaterial,
   PMREMGenerator, PlaneGeometry, Scene, ShaderMaterial, SphereGeometry, Vector4,
 } from 'three';
 
-/** Long softboxes parallel to the tube, so it reads as a cylinder at a glance. */
+/** Bright workshop LED softboxes + warm bounce + steel-blue rim so metal tubes read with realistic reflections. */
 export function studioLight(renderer) {
   const scene = new Scene();
   const room = new Mesh(new SphereGeometry(60, 32, 16), new ShaderMaterial({
@@ -13,8 +13,11 @@ export function studioLight(renderer) {
     vertexShader: 'varying vec3 vDir; void main(){ vDir = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
     fragmentShader: `varying vec3 vDir; void main(){
       float h = vDir.y * 0.5 + 0.5;
-      vec3 c = mix(vec3(0.17,0.18,0.175), vec3(0.54,0.57,0.56), smoothstep(0.1,0.6,h));
-      c = mix(c, vec3(0.95,0.98,1.0), smoothstep(0.62,1.0,h));
+      vec3 floorCol = vec3(0.11, 0.125, 0.13);
+      vec3 midCol = vec3(0.46, 0.51, 0.53);
+      vec3 ceilCol = vec3(0.94, 0.97, 1.0);
+      vec3 c = mix(floorCol, midCol, smoothstep(0.18, 0.56, h));
+      c = mix(c, ceilCol, smoothstep(0.6, 0.98, h));
       gl_FragColor = vec4(c, 1.0); }`,
   }));
   scene.add(room);
@@ -27,14 +30,17 @@ export function studioLight(renderer) {
     lamp.lookAt(0, 0, 0);
     scene.add(lamp);
   };
-  box([0, 0.9, 0.62], 70, 7, 6.5);
-  box([0, 0.42, -1], 70, 5, 5, 0xe8f1ff);
-  box([0, -0.62, 0.8], 70, 9, 1.35, 0xfff0dd);
-  box([1, 0.25, 0.35], 14, 18, 2.6);
-  box([-1, 0.25, 0.35], 14, 18, 2.6);
+  // Overhead industrial LED strip banks parallel to tube axis
+  box([0, 0.94, 0.45], 76, 6.5, 7.2, 0xf8fbff);
+  box([0, 0.72, -0.78], 76, 5.5, 5.8, 0xe4f0ff);
+  box([0, 0.28, 1.0], 70, 3.8, 3.2, 0xffffff);
+  // Warm shop floor bounce & end fill panels
+  box([0, -0.68, 0.72], 70, 10, 1.5, 0xffe9cf);
+  box([1, 0.3, 0.35], 16, 20, 3.0, 0xf0f6ff);
+  box([-1, 0.3, 0.35], 16, 20, 3.0, 0xfff4e8);
 
   const generator = new PMREMGenerator(renderer);
-  const target = generator.fromScene(scene, 0.015, 1, 100);
+  const target = generator.fromScene(scene, 0.012, 1, 100);
   generator.dispose();
   scene.traverse(o => {
     o.geometry?.dispose();
@@ -44,9 +50,9 @@ export function studioLight(renderer) {
 }
 
 const FINISH = {
-  mild: { color: 0x8a9294, roughness: 0.42, grain: 1 },
-  stainless: { color: 0xb9bdbb, roughness: 0.27, grain: 0.7 },
-  aluminium: { color: 0xd2d6d8, roughness: 0.36, grain: 0.45 },
+  mild: { color: 0x868f92, roughness: 0.38, metalness: 0.93, grain: 1 },
+  stainless: { color: 0xc2c7c6, roughness: 0.22, metalness: 0.96, grain: 0.65 },
+  aluminium: { color: 0xd6dadd, roughness: 0.31, metalness: 0.92, grain: 0.42 },
 };
 
 const NOISE = `
@@ -60,10 +66,12 @@ export const MAX_DYE = 16;
 
 /**
  * Drawn steel with a scribed zero line, plus brushed-on layout dye around the
- * marked cuts, each a box of (centre, half size) around and along. The surface shader works in mm around (uv.x) and along (uv.y).
+ * marked cuts, each a box of (centre, half size) around and along.
  */
 export function outerMaterial() {
-  const material = new MeshStandardMaterial({ metalness: 0.92, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });
+  const material = new MeshStandardMaterial({
+    metalness: 0.93, envMapIntensity: 1.15, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1,
+  });
   const uniforms = {
     uDyeBoxes: { value: Array.from({ length: MAX_DYE }, () => new Vector4()) },
     uDyeCount: { value: 0 },
@@ -108,17 +116,18 @@ export function outerMaterial() {
   return { material, uniforms };
 }
 
-export const innerMaterial = () => new MeshStandardMaterial({ color: 0x565c5c, metalness: 0.75, roughness: 0.62 });
+export const innerMaterial = () => new MeshStandardMaterial({ color: 0x565c5c, metalness: 0.78, roughness: 0.58 });
 
 /** Freshly cut faces: bright, with the warm tint heat leaves on steel. */
 export const cutMaterial = () => new MeshStandardMaterial({
-  color: 0xd9c9ae, metalness: 0.85, roughness: 0.4, side: DoubleSide, flatShading: true,
+  color: 0xdccaa8, metalness: 0.88, roughness: 0.34, side: DoubleSide, flatShading: true,
 });
 
 export function applyFinish(name, outer, uniforms, inner) {
   const finish = FINISH[name] ?? FINISH.mild;
   outer.color.setHex(finish.color);
   outer.roughness = finish.roughness;
+  outer.metalness = finish.metalness;
   uniforms.uGrain.value = finish.grain;
-  inner.color.setHex(finish.color).multiplyScalar(0.62);
+  inner.color.setHex(finish.color).multiplyScalar(0.6);
 }

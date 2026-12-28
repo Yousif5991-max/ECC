@@ -56,7 +56,7 @@ function Checks({ state, store }) {
     <${Icon} name=${first.level} />${errors ? plural(errors, 'problem') : plural(open.length, 'warning')}</button>`;
 }
 
-export function Stage({ player }) {
+export function Stage({ player, viewApi }) {
   const [state, store] = useStore();
   const { plan, tab, editing, flat, proposed, refit } = state;
   const canvas = useRef(null);
@@ -91,12 +91,14 @@ export function Stage({ player }) {
       return undefined;
     }
     const v = view.current;
+    if (viewApi) viewApi.current = { setCameraMode: m => v.setCameraMode(m), zoomBy: f => v.zoomBy(f), fit: () => v.fit() };
     const watch = new ResizeObserver(([entry]) => v.resize(clearFor(entry.contentRect.height)));
     watch.observe(canvas.current.parentElement);
     const stop = player.subscribe((clock, jump) => v.setTime(clock.time, jump));
     return () => {
       watch.disconnect();
       stop();
+      if (viewApi) viewApi.current = {};
       v.dispose();
     };
   }, []);
@@ -129,6 +131,8 @@ export function Stage({ player }) {
         options=${[{ value: 'tube', label: '3D' }, { value: 'flat', label: 'Flat' }]} />
       <${Checks} state=${state} store=${store} />
       <span class="grow" />
+      <${IconButton} className="icon raised" icon="zoomOut" label="Zoom out" onClick=${() => view.current?.zoomBy(1.35)} />
+      <${IconButton} className="icon raised" icon="zoomIn" label="Zoom in" onClick=${() => view.current?.zoomBy(0.74)} />
       <${IconButton} className="icon raised" icon="fit" label="Fit the part to the screen" onClick=${() => view.current?.fit()} />
     </div>
     ${!state.dialog && html`<${Toast} />`}

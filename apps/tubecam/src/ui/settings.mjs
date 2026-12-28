@@ -2,6 +2,7 @@
 
 import { useId, useState } from 'preact/hooks';
 import { CONTROLLERS, validateCustomCode } from '../engine/gcode.mjs';
+import { PROCESS_KINDS } from '../engine/materials.mjs';
 import { bare } from '../state/format.mjs';
 import { isInstalled, readSecret, writeSecret } from '../state/host.mjs';
 import { Choice, Notice, NumberField, Segmented, Select, Switch } from './controls.mjs';
@@ -16,14 +17,25 @@ function Machine() {
   const field = (key, label, min, max, more) => html`<${NumberField} label=${label} value=${machine[key] ?? 0} min=${min} max=${max} onChange=${v => set({ [key]: v })} ...${more} />`;
   const post = CONTROLLERS[machine.controller];
   const word = machine.rotaryWord;
+  const isLaser = machine.processKind === 'laser';
+  const setProcessKind = processKind => {
+    const nextLaser = processKind === 'laser';
+    set({
+      processKind,
+      head: { ...machine.head, capacitiveFollow: nextLaser, touchOff: nextLaser ? false : machine.head.touchOff },
+    });
+  };
   return html`
+    <${Choice} label="Cutting process" value=${machine.processKind ?? 'plasma'} onChange=${setProcessKind} options=${PROCESS_KINDS} />
     <${Select} label="Controller" value=${machine.controller} onChange=${controller => set({ controller, rotaryWord: CONTROLLERS[controller].rotary })}
       options=${Object.entries(CONTROLLERS).map(([value, c]) => ({ value, label: c.name }))} />
     ${machine.controller === 'mach' && html`<${Choice} label="Dwell units (G4 P)" value=${machine.dwellUnits ?? 's'} onChange=${dwellUnits => set({ dwellUnits })}
       options=${[{ value: 's', label: 'Seconds' }, { value: 'ms', label: 'Milliseconds' }]} />`}
     <${Choice} label="Chuck is on the" value=${machine.chuck} onChange=${chuck => set({ chuck })} options=${[{ value: 'left', label: 'Left' }, { value: 'right', label: 'Right' }]} />
+    ${machine.controller === 'linuxcnc' && !isLaser && html`<${Switch} label="QtPlasmaC manages touch-off" note="Suppresses manual G38.2/G92 and pierce-height moves to prevent double probing" checked=${Boolean(machine.qtplasmacOhmic)} onChange=${qtplasmacOhmic => set({ qtplasmacOhmic })} />`}
     <div class="rows">
-      ${field('chuckKeepOut', 'Chuck keep-out', 0, 500, { note: 'No cuts within this distance of the chuck end', step: 5 })}
+      ${field('chuckKeepOut', 'Chuck keep-out', 0, 500, { note: 'No cuts within this distance of the chuck jaws', step: 5 })}
+      ${field('workpieceOffsetX', 'Workpiece X offset', 0, 500, { note: 'Distance from chuck jaws to part X0', step: 5 })}
     </div>
     <h3>Rotary axis</h3>
     <${Choice} label="Axis letter" value=${word} onChange=${rotaryWord => set({ rotaryWord })} options=${post.allowedRotaries.map(v => ({ value: v, label: v }))} />
@@ -91,11 +103,15 @@ function Head() {
   const field = (key, label, min, max, more) => html`<${NumberField} label=${label} value=${head[key]} min=${min} max=${max} onChange=${v => set({ [key]: v })} ...${more} />`;
   const badPierce = head.pierceHeight < head.cutHeight;
   const badClear = head.clearance <= head.pierceHeight;
+  const isLaser = machine.processKind === 'laser';
+  const thcConflict = (Boolean(machine.thcOn?.trim()) || (isLaser && Boolean(head.capacitiveFollow))) && head.followHeight;
   return html`
     <${HeadFigure} head=${head} units=${units} />
     ${badPierce && html`<${Notice} level="error">Pierce height must be at least cut height.</${Notice}>`}
     ${badClear && html`<${Notice} level="error">Clearance must be greater than pierce height.</${Notice}>`}
+    ${thcConflict && html`<${Notice} level="warn">Height control (THC / capacitive follower) and Z height-following are both active.</${Notice}>`}
     <div class="rows">
+      ${isLaser && html`<${Switch} label="Capacitive height follower" note="Manages nozzle standoff automatically (suppresses mechanical G38.2 touch-off)" checked=${Boolean(head.capacitiveFollow)} onChange=${capacitiveFollow => set({ capacitiveFollow, touchOff: capacitiveFollow ? false : head.touchOff })} />`}
       <${Switch} label="Touch off before each pierce" note="Finds the tube even when it is bent or off centre" checked=${head.touchOff} onChange=${touchOff => set({ touchOff })} />
       ${head.touchOff && field('switchTravel', 'Switch travel', 0, 10, { note: 'How far the head floats before the switch trips', step: 0.1 })}
       ${head.touchOff && field('probeFeed', 'Touch-off speed', 50, 3000, { kind: 'rate', step: 50 })}

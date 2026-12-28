@@ -121,3 +121,8 @@ button.notice { width: 100%; border: 0; cursor: pointer; }
 .jobs li strong, .jobs li small { display: block; }
 .jobs li small { font: 400 12px var(--font); color: var(--ink-2); }
 .jobs li[aria-current] strong { color: var(--dye); }
+
+.sim-cam { display: flex; align-items: center; gap: 8px; padding: 2px 0 4px; }
+.sim-cam .seg { flex: 1; min-width: 0; }
+.sim-zoom { display: flex; gap: 4px; flex: none; }
+.sim-zoom .icon { width: 40px; height: 40px; }

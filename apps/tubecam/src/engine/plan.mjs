@@ -16,7 +16,7 @@ export function createPlan(job, machine, formatLength = v => `${v} mm`) {
     throw new RangeError(`Unknown material: ${job.tube.material}`);
   }
   const profile = createProfile(job.tube);
-  const process = resolveProcess(job);
+  const process = resolveProcess(job, machine);
   const { ends, cuts } = buildCuts(job, machine, process, profile);
   const { steps, duration } = buildSteps(cuts, machine, process, profile);
   const plan = { job, machine, process, profile, ends, cuts, steps, duration };

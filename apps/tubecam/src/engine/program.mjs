@@ -2,8 +2,10 @@
  * The machine's sequence of moves. The simulation plays these steps and the
  * G-code writer prints them, so what you watch is what gets exported.
  *
- * Height `h` is measured from the tube surface where the torch touched off.
+ * Height `h` is measured from the tube surface where the head referenced Z.
  */
+
+const MIN_CUT_DIST = 1e-4;
 
 export function buildSteps(cuts, machine, process, profile) {
   const { head } = machine;
@@ -20,6 +22,11 @@ export function buildSteps(cuts, machine, process, profile) {
   const cutFeed = Number.isFinite(process.feed) && process.feed > 0 ? process.feed : 1000;
   const pierceDelay = Number.isFinite(process.pierceDelay) && process.pierceDelay >= 0 ? process.pierceDelay : 0;
 
+  const isLaser = machine.processKind === 'laser';
+  const capacitive = isLaser && Boolean(head.capacitiveFollow);
+  const qtplasmacManaged = machine.controller === 'linuxcnc' && !isLaser && Boolean(machine.qtplasmacOhmic);
+  const useTouchOff = Boolean(head.touchOff) && !capacitive && !qtplasmacManaged;
+
   const steps = [];
   let time = 0;
   let at = { x: 0, a: 0, h: clearance };
@@ -32,7 +39,7 @@ export function buildSteps(cuts, machine, process, profile) {
     time += seconds;
     at = end;
   };
-  const minutes = (distance, rate) => (Math.abs(distance) / Math.max(rate, 1)) * 60;
+  const minutes = (distance, rate) => (Math.abs(distance) / Math.max(rate, 1e-3)) * 60;
 
   cuts.forEach((cut, op) => {
     if (cut.error) return;
@@ -52,7 +59,7 @@ export function buildSteps(cuts, machine, process, profile) {
     at = { ...at, h: at.h + level - pierce.r };
     level = pierce.r;
 
-    if (head.touchOff) {
+    if (useTouchOff) {
       // On the first pierce after a machine-coordinate safeZ retract, account for any positive safeZ offset as well.
       const extraFirst = !probedOnce && Number.isFinite(machine.safeZ) && machine.safeZ > 0 ? machine.safeZ : 0;
       const requiredProbe = Math.ceil((at.h + extraFirst + switchTravel + 5) * 10) / 10;
@@ -64,7 +71,13 @@ export function buildSteps(cuts, machine, process, profile) {
     push('pierce', op, {}, pierceDelay, { torch: true });
     push('lower', op, { h: cutHeight }, minutes(pierceHeight - cutHeight, plungeFeed), { torch: true });
     for (const p of path) {
-      push('cut', op, { x: p.x, a: p.a, h: cutHeight + p.r - pierce.r }, minutes(p.d, cutFeed), { torch: true, d: p.d });
+      const nextH = cutHeight + p.r - pierce.r;
+      const rawD = Number.isFinite(p.d) ? p.d : 0;
+      if (rawD <= 1e-6 && Math.abs(p.x - at.x) <= 1e-6 && Math.abs(p.a - at.a) <= 1e-6 && Math.abs(nextH - at.h) <= 1e-6) {
+        continue;
+      }
+      const d = Math.max(rawD, MIN_CUT_DIST);
+      push('cut', op, { x: p.x, a: p.a, h: nextH }, minutes(d, cutFeed), { torch: true, d });
     }
     push('retract', op, { h: clear }, minutes(clear - at.h, rapidZ));
   });

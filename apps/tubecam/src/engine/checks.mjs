@@ -4,7 +4,7 @@ import { openingMinWidth } from './shapes.mjs';
 import { wrapS } from './profile.mjs';
 import { CONTROLLERS, validateCustomCode } from './gcode.mjs';
 import { MAX_TOTAL_CUTS } from './limits.mjs';
-import { wallInMaterialRange } from './materials.mjs';
+import { ASSIST_GASES, wallInMaterialRange } from './materials.mjs';
 
 const DEG = 180 / Math.PI;
 
@@ -38,6 +38,10 @@ export function runChecks({ job, machine, process, profile, ends, cuts, steps },
   };
 
   for (const cut of cuts) if (cut.error) add('error', cut.source, CUT_ERRORS[cut.error] ?? cut.error);
+
+  const isLaser = machine.processKind === 'laser';
+  const capacitive = isLaser && Boolean(machine.head?.capacitiveFollow);
+  const qtplasmacManaged = machine.controller === 'linuxcnc' && !isLaser && Boolean(machine.qtplasmacOhmic);
 
   // Controller, units, rotary axis, and custom torch/THC validation
   const post = CONTROLLERS[machine.controller];
@@ -83,6 +87,9 @@ export function runChecks({ job, machine, process, profile, ends, cuts, steps },
   if (!isNonNeg(machine.overcut)) add('error', 'machine', 'Overcut must be zero or positive.');
   if (machine.leadOut !== undefined && !isNonNeg(machine.leadOut)) add('error', 'machine', 'Lead-out must be zero or positive.');
   if (machine.chuckKeepOut !== undefined && !isNonNeg(machine.chuckKeepOut)) add('error', 'machine', 'Chuck keep-out must be zero or positive.');
+  if (machine.workpieceOffsetX !== undefined && !isNonNeg(machine.workpieceOffsetX)) {
+    add('error', 'machine', 'Workpiece X offset from chuck must be zero or positive.');
+  }
   if (machine.rotaryLimit !== undefined && !isNonNeg(machine.rotaryLimit)) add('error', 'machine', 'Rotary limit must be zero or positive.');
 
   const { head } = machine;
@@ -98,6 +105,15 @@ export function runChecks({ job, machine, process, profile, ends, cuts, steps },
   if (!isPos(process.feed)) add('error', 'tube', 'Cutting feed rate must be a positive number.');
   if (!isNonNeg(process.kerf)) add('error', 'tube', 'Kerf width must be zero or positive.');
   if (!isNonNeg(process.pierceDelay)) add('error', 'tube', 'Pierce delay must be zero or positive.');
+  if (isLaser) {
+    const pwr = process.laserPower;
+    if (pwr !== undefined && (!Number.isFinite(pwr) || pwr < 1 || pwr > 100)) {
+      add('error', 'tube', 'Laser power must be between 1% and 100%.');
+    }
+    if (process.assistGas !== undefined && !ASSIST_GASES.includes(process.assistGas)) {
+      add('error', 'tube', `Unsupported assist gas: ${process.assistGas}. Use N2, O2, or Air.`);
+    }
+  }
 
   // Head height cross-checks
   if (isNonNeg(head.pierceHeight) && isNonNeg(head.cutHeight) && head.pierceHeight < head.cutHeight) {
@@ -107,12 +123,23 @@ export function runChecks({ job, machine, process, profile, ends, cuts, steps },
     add('error', 'head', `Clearance (${len(head.clearance)}) must be greater than pierce height (${len(head.pierceHeight)}).`);
   }
 
+  // THC / capacitive follower vs programmatic Z height-following conflict warning
+  const hasActiveThc = Boolean(machine.thcOn?.trim()) || capacitive;
+  if (hasActiveThc && head.followHeight) {
+    add('warn', 'head', 'Both height control (THC / capacitive follower) and Z height-following are active; turn off Z height-following if your controller adjusts Z automatically during cuts.');
+  }
+
+  // Mach3 G31 silent probe miss reminder
+  if (machine.controller === 'mach' && head.touchOff && !capacitive) {
+    add('warn', 'head', 'Mach3 G31 does not alarm if the probe misses the tube; verify probe trip or use G28.1 home-switch touch-off.');
+  }
+
   const { tube } = job;
   if ((tube.shape === 'rect' || tube.shape === 'square') && tube.corner !== undefined && !Number.isFinite(tube.corner)) {
     add('error', 'tube', 'Tube corner radius must be a finite number.');
   }
 
-  // Actual X travel span including compensated paths, lead-ins, overcuts, and lead-outs
+  // Actual X travel span including compensated paths, lead-ins, overcuts, lead-outs, and negative X
   let minX = 0;
   let maxX = tube.length;
   for (const cut of cuts) {
@@ -147,16 +174,17 @@ export function runChecks({ job, machine, process, profile, ends, cuts, steps },
     add('error', 'tube', `Too many cuts (${cuts.length}); maximum allowed is ${MAX_TOTAL_CUTS}.`);
   }
 
-  // Chuck keep-out validation
+  // Chuck keep-out validation (accounting for workpieceOffsetX from chuck jaws)
   const keepOut = isNonNeg(machine.chuckKeepOut) ? machine.chuckKeepOut : 0;
+  const offsetX = isNonNeg(machine.workpieceOffsetX) ? machine.workpieceOffsetX : 0;
   if (keepOut > 0) {
     const chuckLeft = machine.chuck !== 'right';
     for (const cut of cuts) {
       if (cut.error) continue;
       const pts = cut.path ?? cut.contour ?? [];
       const hits = chuckLeft
-        ? pts.some(p => p.x < keepOut)
-        : pts.some(p => p.x > tube.length - keepOut);
+        ? pts.some(p => p.x + offsetX < keepOut)
+        : pts.some(p => tube.length - p.x + offsetX < keepOut);
       if (hits) {
         add('error', cut.source, `Enters the ${len(keepOut)} chuck keep-out zone.`);
       }
@@ -177,7 +205,7 @@ export function runChecks({ job, machine, process, profile, ends, cuts, steps },
   }
 
   // Dynamic probe distance check
-  if (head.touchOff && steps?.length && isPos(head.probeDistance)) {
+  if (head.touchOff && !capacitive && !qtplasmacManaged && steps?.length && isPos(head.probeDistance)) {
     let maxRequired = 0;
     for (const step of steps) {
       if (step.type === 'probe' && step.requiredProbe) {
@@ -239,13 +267,13 @@ export function runChecks({ job, machine, process, profile, ends, cuts, steps },
       add('warn', opening.id, 'Branch hole intersection assumes a flat face on rectangular tube; verify fit near corners.');
     }
     const narrow = openingMinWidth(opening);
-    if (narrow > effKerf * 1.2 && narrow < tube.wall * 1.5) {
+    if (!isLaser && narrow > effKerf * 1.2 && narrow < tube.wall * 1.5) {
       add('warn', opening.id, `Under 1.5 times the ${len(tube.wall)} wall. Plasma openings this small usually come out tapered.`);
     }
   }
 
   // Material wall-thickness table range warning
-  const wallRange = wallInMaterialRange(tube);
+  const wallRange = wallInMaterialRange(tube, machine.processKind);
   if (!wallRange.inRange) {
     add('warn', 'tube', `Wall thickness (${len(tube.wall)}) is outside the ${wallRange.materialName} cut table (${len(wallRange.min)}–${len(wallRange.max)}). Check your cut chart.`);
   }
@@ -261,7 +289,7 @@ export function runChecks({ job, machine, process, profile, ends, cuts, steps },
     if (worst > 45) {
       add('warn', 'tube', `Edges are up to ${Math.round(worst)}° off square near the corners — severe bevel angle on rectangular tube.`);
     } else if (worst > 10) {
-      add('info', 'tube', `Edges are up to ${Math.round(worst)}° off square near the corners, because the torch points at the centre of the tube.`);
+      add('info', 'tube', `Edges are up to ${Math.round(worst)}° off square near the corners, because the head points at the centre of the tube.`);
     }
   }
 

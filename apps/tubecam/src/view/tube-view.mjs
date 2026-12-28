@@ -1,11 +1,12 @@
-/** The 3D viewport: finished part, toolpaths, simulation and flat pattern. */
+/** The 3D viewport: finished part, toolpaths, realistic interactive simulation and flat pattern. */
 
 /* global document, requestAnimationFrame, cancelAnimationFrame */
 
 import {
-  BufferAttribute, BufferGeometry, BoxGeometry, CanvasTexture, CylinderGeometry, DirectionalLight, Group,
-  MOUSE, Mesh, MeshBasicMaterial, MeshStandardMaterial, NeutralToneMapping, PerspectiveCamera, PlaneGeometry,
-  Points, PointsMaterial, Raycaster, Scene, TOUCH, Vector2, Vector3, WebGLRenderer,
+  ACESFilmicToneMapping, BufferAttribute, BufferGeometry, BoxGeometry, CanvasTexture, CylinderGeometry,
+  DirectionalLight, Group, MOUSE, Mesh, MeshBasicMaterial, MeshStandardMaterial, PCFShadowMap,
+  PerspectiveCamera, PlaneGeometry, Points, PointsMaterial, Raycaster, Scene, TOUCH, Vector2, Vector3,
+  WebGLRenderer,
 } from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { surfaceTable, placeOnSurface, wrapS } from '../engine/profile.mjs';
@@ -13,15 +14,23 @@ import { buildTubeMesh, buildSlugMesh } from '../engine/mesh.mjs';
 import { sampleSteps } from '../engine/program.mjs';
 import { applyFinish, cutMaterial, innerMaterial, MAX_DYE, outerMaterial, studioLight } from './steel.mjs';
 import { SurfaceLines, SurfaceMesh, toSegments } from './surface.mjs';
-import { createTorch } from './torch.mjs';
+import { createSparkSystem, createTorch } from './torch.mjs';
 
 const RAD = Math.PI / 180;
 const STOCK = 16;
+const COOL_SECONDS = 2.2;
 const heading = (turn, tilt) => new Vector3(
   Math.sin(turn * RAD) * Math.cos(tilt * RAD), Math.sin(tilt * RAD), Math.cos(turn * RAD) * Math.cos(tilt * RAD));
 const FROM_ABOVE = new Vector3(0, 1, 0.0005).normalize();
 const INK = 0x1a2420;
 const ARC = 0xf0561d;
+
+export const CAMERA_MODES = ['free', 'follow', 'macro', 'machine'];
+
+export function clampZoomDistance(distance, minDistance, maxDistance) {
+  if (!Number.isFinite(distance) || distance <= 0) return minDistance;
+  return Math.min(maxDistance, Math.max(minDistance, distance));
+}
 
 const ease = t => (t < 0.5 ? 4 * t ** 3 : 1 - (-2 * t + 2) ** 3 / 2);
 const calm = () => globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
@@ -55,22 +64,32 @@ function shadowTexture() {
   return new CanvasTexture(canvas);
 }
 
-/** Colour of the kerf behind the arc: white hot, then the tints steel cools through. */
-const HEAT = [[0, 1, 0.97, 0.88], [5, 1, 0.72, 0.28], [16, 0.92, 0.33, 0.08], [30, 0.44, 0.16, 0.36], [48, 0.12, 0.2, 0.5], [75, 0.04, 0.05, 0.05]];
-function heat(distance, out) {
+/** Colour of the molten kerf behind the beam/arc: white-hot -> gold -> orange -> cherry -> temper -> dark charred steel. */
+const HEAT = [
+  [0, 1.0, 0.99, 0.92],
+  [0.14, 1.0, 0.78, 0.28],
+  [0.42, 0.96, 0.36, 0.08],
+  [0.9, 0.65, 0.14, 0.08],
+  [1.45, 0.32, 0.15, 0.34],
+  [2.2, 0.05, 0.06, 0.07],
+];
+
+export function sampleHeatColor(ageSeconds, out = [0, 0, 0]) {
+  const age = Math.max(0, Number.isFinite(ageSeconds) ? ageSeconds : COOL_SECONDS);
   for (let i = 1; i < HEAT.length; i++) {
-    if (distance <= HEAT[i][0]) {
+    if (age <= HEAT[i][0]) {
       const a = HEAT[i - 1];
       const b = HEAT[i];
-      const t = (distance - a[0]) / (b[0] - a[0]);
+      const t = (age - a[0]) / (b[0] - a[0]);
       for (let k = 0; k < 3; k++) out[k] = a[k + 1] + (b[k + 1] - a[k + 1]) * t;
-      return;
+      return out;
     }
   }
   const last = HEAT[HEAT.length - 1];
   out[0] = last[1];
   out[1] = last[2];
   out[2] = last[3];
+  return out;
 }
 
 export class TubeView {
@@ -78,16 +97,30 @@ export class TubeView {
     this.canvas = canvas;
     this.handlers = { onPick, onDrag, onFrame };
     this.renderer = new WebGLRenderer({ canvas, alpha: true, antialias: true, powerPreference: 'high-performance' });
-    this.renderer.toneMapping = NeutralToneMapping;
-    this.renderer.toneMappingExposure = 1.02;
+    this.renderer.toneMapping = ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.08;
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = PCFShadowMap;
     this.renderer.setClearColor(0, 0);
 
     this.scene = new Scene();
-    this.scene.environment = studioLight(this.renderer);
-    const sun = new DirectionalLight(0xffffff, 0.9);
-    sun.position.set(80, 260, 200);
-    this.scene.add(sun);
-    this.camera = new PerspectiveCamera(26, 1, 1, 20000);
+    this.envTexture = studioLight(this.renderer);
+    this.scene.environment = this.envTexture;
+
+    this.sun = new DirectionalLight(0xfffaf2, 1.15);
+    this.sun.position.set(120, 320, 220);
+    this.sun.castShadow = true;
+    this.sun.shadow.mapSize.set(2048, 2048);
+    this.sun.shadow.bias = -0.0005;
+    this.sun.shadow.normalBias = 0.04;
+    this.scene.add(this.sun);
+
+    const rim = new DirectionalLight(0xdbeafe, 0.48);
+    rim.position.set(-160, 140, -240);
+    this.scene.add(rim);
+
+    // Near plane at 0.5 mm allows macro close-ups right on the cutting nozzle without clipping.
+    this.camera = new PerspectiveCamera(26, 1, 0.5, 25000);
 
     const { material, uniforms } = outerMaterial();
     this.materials = { outer: material, inner: innerMaterial(), cut: cutMaterial() };
@@ -113,23 +146,37 @@ export class TubeView {
     this.torch = createTorch();
     this.torch.visible = false;
     this.scene.add(this.torch);
+
+    this.sparks = createSparkSystem(420);
+    this.sparks.points.visible = false;
+    this.scene.add(this.sparks.points);
+
     this.chuck = this.#buildChuck();
     this.rotor.add(this.chuck);
+
+    this.bed = this.#buildBed();
+    this.scene.add(this.bed);
+
     this.mate = new Mesh(new CylinderGeometry(1, 1, 1, 72, 1, true), new MeshStandardMaterial({
       color: 0x5f7069, metalness: 0.1, roughness: 0.8, transparent: true, opacity: 0.2, depthWrite: false,
     }));
     this.mate.visible = false;
     this.scene.add(this.mate);
+
     this.shadow = new Mesh(new PlaneGeometry(1, 1), new MeshBasicMaterial({ map: shadowTexture(), transparent: true, depthWrite: false }));
     this.shadow.rotation.x = -Math.PI / 2;
     this.scene.add(this.shadow);
 
     this.look = { mode: 'part', marked: [], editing: null, flat: false };
+    this.camMode = 'free';
     this.unroll = 0;
     this.time = 0;
     this.done = null;
     this.tween = null;
     this.queued = 0;
+    this.lastTick = 0;
+    this.simActiveTorch = false;
+    this.simPiercing = false;
 
     // Registered before the orbit controls so a drag on a cut can claim the touch.
     this.pointer = null;
@@ -140,8 +187,10 @@ export class TubeView {
     canvas.addEventListener('pointercancel', this.#up);
     this.controls = new OrbitControls(this.camera, canvas);
     this.controls.enableDamping = true;
-    this.controls.dampingFactor = 0.12;
-    this.controls.zoomSpeed = 0.9;
+    this.controls.dampingFactor = 0.1;
+    this.controls.enableZoom = true;
+    this.controls.enablePan = true;
+    this.controls.zoomSpeed = 1.15;
     this.controls.addEventListener('change', this.#invalidate);
     this.controls.addEventListener('start', () => { this.tween = null; });
   }
@@ -151,6 +200,8 @@ export class TubeView {
     const outer = new SurfaceMesh(this.materials.outer);
     const inner = new SurfaceMesh(this.materials.inner, true);
     const walls = new SurfaceMesh(this.materials.cut);
+    outer.castShadow = true;
+    outer.receiveShadow = true;
     group.add(outer, inner, walls);
     return { group, outer, inner, walls };
   }
@@ -166,23 +217,71 @@ export class TubeView {
     for (const key of ['outer', 'inner', 'walls']) target[key].place(this.table, this.middle);
   }
 
+  /** Detailed 3-jaw self-centering rotary chuck with stepped hard jaws and spindle flange. */
   #buildChuck() {
     const group = new Group();
-    const body = new MeshStandardMaterial({ color: 0x6d7a74, metalness: 0.55, roughness: 0.55 });
-    const steel = new MeshStandardMaterial({ color: 0x9aa3a2, metalness: 0.85, roughness: 0.38 });
-    const disc = new Mesh(new CylinderGeometry(1, 1, 1, 72), body);
+    const bodyMat = new MeshStandardMaterial({ color: 0x3b4448, metalness: 0.72, roughness: 0.42 });
+    const faceMat = new MeshStandardMaterial({ color: 0x6c777c, metalness: 0.86, roughness: 0.28 });
+    const jawMat = new MeshStandardMaterial({ color: 0x9aa4a8, metalness: 0.9, roughness: 0.3 });
+
+    const disc = new Mesh(new CylinderGeometry(1, 1, 1, 72), bodyMat);
     disc.rotation.z = Math.PI / 2;
+    disc.castShadow = true;
+    disc.receiveShadow = true;
     group.add(disc);
+
+    const flange = new Mesh(new CylinderGeometry(1.16, 1.16, 0.38, 72), faceMat);
+    flange.rotation.z = Math.PI / 2;
+    group.add(flange);
+
+    const faceRing = new Mesh(new CylinderGeometry(0.92, 0.92, 0.14, 72), faceMat);
+    faceRing.rotation.z = Math.PI / 2;
+    group.add(faceRing);
+
     const jaws = [0, 1, 2].map(i => {
       const arm = new Group();
-      const jaw = new Mesh(new BoxGeometry(1, 1, 1), steel);
+      const jaw = new Mesh(new BoxGeometry(1, 1, 1), jawMat);
+      jaw.castShadow = true;
+      const step = new Mesh(new BoxGeometry(0.55, 0.55, 0.82), bodyMat);
+      step.position.set(0, -0.35, 0);
+      jaw.add(step);
       arm.add(jaw);
       arm.rotation.x = (i * 2 * Math.PI) / 3 + 0.3;
       group.add(arm);
       return jaw;
     });
     group.visible = false;
-    group.userData = { disc, jaws };
+    group.userData = { disc, flange, faceRing, jaws };
+    return group;
+  }
+
+  /** Machine bed rail & V-roller tube supports shown during simulation. */
+  #buildBed() {
+    const group = new Group();
+    const bedMat = new MeshStandardMaterial({ color: 0x262e32, metalness: 0.5, roughness: 0.62 });
+    const rollerMat = new MeshStandardMaterial({ color: 0x8d999e, metalness: 0.88, roughness: 0.28 });
+
+    const rail = new Mesh(new BoxGeometry(1, 10, 1), bedMat);
+    rail.receiveShadow = true;
+    group.add(rail);
+
+    const supports = [-0.28, 0.28].map(() => {
+      const s = new Group();
+      const base = new Mesh(new BoxGeometry(16, 12, 1), bedMat);
+      base.receiveShadow = true;
+      const rL = new Mesh(new CylinderGeometry(6, 6, 14, 24), rollerMat);
+      rL.rotation.z = Math.PI / 2;
+      rL.rotation.y = Math.PI / 2;
+      rL.castShadow = true;
+      const rR = rL.clone();
+      s.add(base, rL, rR);
+      s.userData = { base, rL, rR };
+      group.add(s);
+      return s;
+    });
+
+    group.visible = false;
+    group.userData = { rail, supports };
     return group;
   }
 
@@ -195,6 +294,7 @@ export class TubeView {
     this.table = surfaceTable(plan.profile, this.unroll);
     this.uniforms.uPerimeter.value = plan.profile.perimeter;
     applyFinish(plan.job.tube.material, this.materials.outer, this.uniforms, this.materials.inner);
+    this.torch.setProcessKind(plan.machine.processKind);
 
     const openings = plan.cuts.filter(c => c.kind === 'opening' && !c.error);
     this.pick.setData(buildTubeMesh(plan.profile, plan.ends.left.at, plan.ends.right.at).outer);
@@ -210,17 +310,51 @@ export class TubeView {
     this.simulated = null;
 
     const height = plan.profile.maxRadius;
-    this.shadow.position.y = -height - 16;
-    this.shadow.scale.set(plan.job.tube.length * 1.25, height * 6, 1);
-    const { disc, jaws } = this.chuck.userData;
+    const len = plan.job.tube.length;
+    this.shadow.position.y = -height - 18;
+    this.shadow.scale.set(len * 1.25, height * 6, 1);
+
+    // Fit directional shadow frustum to the tube
+    const span = Math.max(len * 0.8, height * 6, 220);
+    this.sun.shadow.camera.left = -span;
+    this.sun.shadow.camera.right = span;
+    this.sun.shadow.camera.top = span;
+    this.sun.shadow.camera.bottom = -span;
+    this.sun.shadow.camera.near = 20;
+    this.sun.shadow.camera.far = span * 6;
+    this.sun.shadow.camera.updateProjectionMatrix();
+
+    // Scale 3-jaw chuck
+    const { disc, flange, faceRing, jaws } = this.chuck.userData;
     const side = plan.machine.chuck === 'right' ? 1 : -1;
     const grip = side * (this.middle + STOCK + 40);
-    disc.scale.set(height * 2, 24, height * 2);
-    disc.position.x = grip + side * 27;
+    disc.scale.set(height * 2.05, 28, height * 2.05);
+    disc.position.x = grip + side * 28;
+    flange.scale.set(height * 2.05, 28, height * 2.05);
+    flange.position.x = grip + side * 44;
+    faceRing.scale.set(height * 2.05, 28, height * 2.05);
+    faceRing.position.x = grip + side * 14;
     for (const jaw of jaws) {
-      jaw.scale.set(32, height * 0.8, height * 0.55);
-      jaw.position.set(grip, height * 1.4, 0);
+      jaw.scale.set(32, height * 0.82, height * 0.56);
+      jaw.position.set(grip, height * 1.38, 0);
     }
+
+    // Scale machine bed & V-rollers under the tube
+    const { rail, supports } = this.bed.userData;
+    const railY = -height - 24;
+    rail.scale.set(len + 180, 1, Math.max(44, height * 1.6));
+    rail.position.set(0, railY, 0);
+    supports.forEach((s, idx) => {
+      const { base, rL, rR } = s.userData;
+      const sx = (idx === 0 ? -0.26 : 0.26) * len;
+      s.position.set(sx, 0, 0);
+      base.scale.set(1, 1, Math.max(48, height * 1.7));
+      base.position.set(0, railY + 8, 0);
+      const spread = Math.max(12, height * 0.72);
+      const ry = -height - 7;
+      rL.position.set(0, ry, -spread);
+      rR.position.set(0, ry, spread);
+    });
 
     this.setLook(this.look, true);
     if (refit || resized) this.fit(!first);
@@ -236,15 +370,21 @@ export class TubeView {
     if (force || mode !== was.mode) {
       this.done = null;
       if (mode === 'sim' && this.simulated !== this.plan) this.#prepareSimulation();
-      if (mode === 'sim') this.setTime(this.time, true);
-      else {
+      if (mode === 'sim') {
+        this.setTime(this.time, true);
+      } else {
+        this.sparks.clear();
+        this.simActiveTorch = false;
+        this.simPiercing = false;
         this.#fill(this.part, this.finished);
         this.part.group.position.x = 0;
         this.rotor.rotation.x = 0;
       }
       const sim = mode === 'sim';
       this.torch.visible = sim;
+      this.sparks.points.visible = sim;
       this.chuck.visible = sim && this.unroll < 0.01;
+      this.bed.visible = sim && this.unroll < 0.01;
       this.remnant.group.visible = sim && this.remnant.group.visible;
       for (const line of this.simLines) line.visible = sim && line.visible;
       this.paths.visible = mode === 'paths' && this.paths.segments.length > 0;
@@ -256,6 +396,39 @@ export class TubeView {
     if (flat !== was.flat || (mode === 'sim') !== (was.mode === 'sim')) this.fit(true);
     this.#replaceSurfaces();
     this.#invalidate();
+  }
+
+  /** Switch interactive camera preset during simulation ('free' | 'follow' | 'macro' | 'machine'). */
+  setCameraMode(mode) {
+    if (!CAMERA_MODES.includes(mode) || !this.plan || !this.width) return;
+    if (mode === 'machine') {
+      this.camMode = 'free';
+      this.fit(true);
+      return;
+    }
+    this.camMode = mode;
+    if (mode === 'macro' && this.look.mode === 'sim' && !this.look.flat) {
+      const target = this.torch.position.clone();
+      const dir = heading(34, 24);
+      const distance = Math.max(26, Math.min(54, this.plan.profile.maxRadius * 1.45));
+      this.#go({ dir, target, distance, unroll: 0 }, true);
+    } else if (mode === 'follow' && this.look.mode === 'sim' && !this.look.flat) {
+      const target = this.torch.position.clone();
+      const offset = this.camera.position.clone().sub(this.controls.target);
+      const distance = clampZoomDistance(offset.length(), this.controls.minDistance, this.controls.maxDistance);
+      this.#go({ dir: offset.normalize(), target, distance, unroll: 0 }, true);
+    }
+    this.#invalidate();
+  }
+
+  /** Smoothly zoom camera in (< 1) or out (> 1) while preserving user orbit/pan freedom. */
+  zoomBy(factor = 0.75) {
+    if (!this.plan || !this.width || !Number.isFinite(factor) || factor <= 0) return;
+    const offset = this.camera.position.clone().sub(this.controls.target);
+    const current = offset.length();
+    if (current < 1e-4) return;
+    const next = clampZoomDistance(current * factor, this.controls.minDistance, this.controls.maxDistance);
+    this.#go({ dir: offset.normalize(), target: this.controls.target.clone(), distance: next, unroll: this.unroll }, true);
   }
 
   #outline() {
@@ -327,6 +500,7 @@ export class TubeView {
       line.dispose();
     }
     this.#clearFalling();
+    this.sparks.clear();
     const { steps, cuts, profile, process } = this.plan;
     this.simLines = [];
     for (const cut of good) {
@@ -334,7 +508,7 @@ export class TubeView {
       const own = steps.filter(s => s.type === 'cut' && s.op === op);
       if (!own.length || !cut.positions?.length) continue;
       const points = cut.positions.map(p => ({ s: profile.sAt(p.a * RAD), x: p.x }));
-      const line = new SurfaceLines({ width: 2.4, lift: 0.35, vertexColors: true });
+      const line = new SurfaceLines({ width: 2.8, lift: 0.36, vertexColors: true });
       const segs = toSegments(profile, points)
         .filter(seg => seg.i > 0 && seg.i <= own.length)
         .map(seg => ({
@@ -377,12 +551,16 @@ export class TubeView {
   setTime(time, jump = false) {
     this.time = time;
     if (this.look.mode !== 'sim' || !this.plan) return;
-    const { steps, profile, cuts } = this.plan;
+    const { steps, profile, cuts, machine } = this.plan;
     const at = sampleSteps(steps, time);
     if (!at) {
+      this.simActiveTorch = false;
+      this.simPiercing = false;
       this.#simulatedMesh(new Set());
       return;
     }
+
+    if (jump) this.sparks.clear();
 
     const doneOps = new Set(this.simLines.filter(l => time >= l.userData.end).map(l => l.userData.op));
     const key = [...doneOps].join();
@@ -396,15 +574,17 @@ export class TubeView {
       this.#simulatedMesh(doneOps);
     }
 
+    // Glowing molten kerf heat trail: stays visible while cooling for ~2.2 s after cut closes
     for (const line of this.simLines) {
-      const { op, rate, end, start } = line.userData;
-      line.visible = !doneOps.has(op);
+      const { op, end, start } = line.userData;
+      const cooling = doneOps.has(op) && time - end < COOL_SECONDS;
+      line.visible = !doneOps.has(op) || cooling;
       if (!line.visible) continue;
-      const running = time > start && time < end;
+      const running = time > start && time < end + COOL_SECONDS;
       if (running || !line.userData.fresh || line.userData.wasRunning) {
         line.paint((seg, rgb) => {
           if (seg.time > time) rgb.splice(0, 3, 0.78, 0.83, 0.8);
-          else heat((time - seg.time) * rate, rgb);
+          else sampleHeatColor(time - seg.time, rgb);
         });
         line.userData.fresh = true;
         line.userData.wasRunning = running;
@@ -422,8 +602,37 @@ export class TubeView {
       under * rolled + spot.z * this.unroll,
       -spot.y * this.unroll,
     );
-    const flicker = 0.75 + 0.25 * Math.sin(time * 190) * Math.sin(time * 73);
-    this.torch.setState({ h: at.level + at.h - under, torch: at.torch, flicker });
+    const flicker = 0.78 + 0.22 * Math.sin(time * 210) * Math.sin(time * 79);
+    const finished = time >= this.plan.duration;
+    const firing = at.torch && !finished;
+    this.simActiveTorch = firing;
+    this.simPiercing = firing && (at.step.type === 'pierce' || at.step.type === 'lower');
+    this.torch.setProcessKind(machine.processKind);
+    this.torch.setState({ h: at.level + at.h - under, torch: firing, flicker });
+
+    if (firing && !jump && !calm()) {
+      this.sparks.emit(this.torch.position, {
+        kind: machine.processKind,
+        piercing: this.simPiercing,
+        count: machine.processKind === 'laser' ? 14 : 10,
+      });
+    }
+
+    // Smoothly track the cutting head in Follow or Macro mode while keeping user orbit & zoom completely free!
+    if ((this.camMode === 'follow' || this.camMode === 'macro') && !this.tween && !this.look.flat) {
+      const desired = this.torch.position;
+      const alpha = jump ? 1 : 0.14;
+      const dx = (desired.x - this.controls.target.x) * alpha;
+      const dy = (desired.y - this.controls.target.y) * alpha;
+      const dz = (desired.z - this.controls.target.z) * alpha;
+      this.controls.target.x += dx;
+      this.controls.target.y += dy;
+      this.controls.target.z += dz;
+      this.camera.position.x += dx;
+      this.camera.position.y += dy;
+      this.camera.position.z += dz;
+    }
+
     this.#invalidate();
   }
 
@@ -491,6 +700,9 @@ export class TubeView {
     }
     this.shadow.material.opacity = 1 - this.unroll;
     this.shadow.visible = this.unroll < 0.98;
+    const showRig = this.look.mode === 'sim' && this.unroll < 0.01;
+    this.chuck.visible = showRig;
+    this.bed.visible = showRig;
   }
 
   /** World position of a point given in tube axes. */
@@ -511,7 +723,6 @@ export class TubeView {
     const reach = Math.hypot(eye.x, eye.z);
     const rings = [0.5, -0.5].map(y => Array.from({ length: 49 }, (_, i) => at((i / 24) * Math.PI, y)));
     if (reach <= 1) return rings;
-    // Its sides are where the surface turns away from the camera.
     const towards = Math.atan2(eye.z, eye.x);
     const open = Math.acos(1 / reach);
     return [...rings, ...[towards + open, towards - open].map(angle => [at(angle, 0.5), at(angle, -0.5)])];
@@ -535,14 +746,13 @@ export class TubeView {
     const l = job.tube.length;
     const r = profile.maxRadius;
     const sim = this.look.mode === 'sim';
-    // Stock sticks out past the part, most of all on the chuck side.
     const chuckLeft = machine.chuck !== 'right';
     const x = sim ? [-l / 2 - (chuckLeft ? 92 : 22), l / 2 + (chuckLeft ? 22 : 92)] : [-l / 2, l / 2];
     if (this.look.flat) {
       const half = profile.perimeter / 2;
       return { x, y: [0, 0], z: [-half, half] };
     }
-    return { x, y: [-r, sim ? r + 58 : r], z: [-r, r] };
+    return { x, y: [-r - (sim ? 24 : 0), sim ? r + 62 : r], z: [-r, r] };
   }
 
   /** Distance at which a box just fits the clear part of the screen. */
@@ -552,7 +762,6 @@ export class TubeView {
     const half = Math.tan((this.camera.fov * RAD) / 2);
     const clear = Math.max(0.35, 1 - ((this.inset?.top ?? 0) + (this.inset?.bottom ?? 0)) / this.height);
     const tanV = half * clear * 0.94;
-    // The flat pattern needs a margin for its ruler.
     const tanH = ((half * this.width) / this.height) * (this.look.flat && this.look.mode !== 'sim' ? 0.8 : 0.88);
     const c = new Vector3();
     let distance = 1;
@@ -571,7 +780,6 @@ export class TubeView {
     if (this.look.flat) {
       return { dir: FROM_ABOVE.clone(), target, distance: this.#distanceFor(box, target, FROM_ABOVE), unroll: 1 };
     }
-    // Turn the tube until it fills the screen best, whatever its shape.
     let best = null;
     for (let turn = 26; turn <= 58; turn += 4) {
       const dir = heading(turn, 36);
@@ -591,7 +799,6 @@ export class TubeView {
     if (source === 'left' || source === 'right') {
       const side = source === 'left' ? -1 : 1;
       const depth = ends[source].depth.max;
-      // A saddle needs room for the tube it sits on.
       const mate = job[source].type === 'saddle' ? job[source].mate : 0;
       const x = side * (job.tube.length / 2 - depth / 2 - (mate ? 0 : profile.maxRadius * 0.7));
       const long = (job[source].turn ?? 0) % 360;
@@ -603,7 +810,6 @@ export class TubeView {
       const xs = own.map(c => c.centre.x);
       const phi = profile.polar(own[0].centre.s).phi;
       const span = Math.max(...xs) - Math.min(...xs) + profile.maxRadius * 4;
-      // Look from a little to one side of the opening so its depth shows.
       const lean = phi - 0.75;
       to.dir = new Vector3(0.38, Math.cos(lean), -Math.sin(lean)).normalize();
       to.target = new Vector3((Math.max(...xs) + Math.min(...xs)) / 2 - this.middle, 0, 0);
@@ -618,8 +824,9 @@ export class TubeView {
     this.controls.enableRotate = !this.look.flat;
     this.controls.touches.ONE = this.look.flat ? TOUCH.PAN : TOUCH.ROTATE;
     this.controls.mouseButtons.LEFT = this.look.flat ? MOUSE.PAN : MOUSE.ROTATE;
-    this.controls.minDistance = to.distance * 0.12;
-    this.controls.maxDistance = to.distance * 3;
+    // Wide unrestricted zoom: macro nozzle close-up (~16 mm) to full machine overview (4x+ tube length).
+    this.controls.minDistance = Math.min(16, to.distance * 0.04);
+    this.controls.maxDistance = Math.max(to.distance * 4, (this.plan.job.tube.length || 300) * 4.5);
     this.#go(to, animated);
   }
 
@@ -630,7 +837,7 @@ export class TubeView {
     } else {
       const offset = this.camera.position.clone().sub(this.controls.target);
       const from = { dir: offset.clone().normalize(), target: this.controls.target.clone(), distance: offset.length(), unroll: this.unroll };
-      this.tween = { from, to, start: performance.now(), length: from.unroll === to.unroll ? 520 : 900 };
+      this.tween = { from, to, start: performance.now(), length: from.unroll === to.unroll ? 420 : 850 };
     }
     this.#invalidate();
   }
@@ -646,7 +853,6 @@ export class TubeView {
     if (unroll !== this.unroll) {
       this.unroll = unroll;
       this.table = surfaceTable(this.plan.profile, unroll);
-      this.chuck.visible = this.look.mode === 'sim' && unroll < 0.01;
       this.#showMate();
       this.#replaceSurfaces();
       if (this.look.mode === 'sim') this.setTime(this.time, true);
@@ -657,11 +863,11 @@ export class TubeView {
     const { clientWidth, clientHeight } = this.canvas.parentElement;
     if (!clientWidth || !clientHeight) return;
     const first = !this.width;
-    // Measured with the old size and the old inset, or the part creeps nearer each time.
     const before = first || !this.plan ? 0 : this.#homeView().distance;
     this.inset = inset;
     this.width = clientWidth;
     this.height = clientHeight;
+    // Full native DPR up to 3x for razor-sharp high-DPI phone rendering.
     this.renderer.setPixelRatio(Math.min(globalThis.devicePixelRatio || 1, 2));
     this.renderer.setSize(clientWidth, clientHeight, false);
     this.camera.aspect = clientWidth / clientHeight;
@@ -677,8 +883,8 @@ export class TubeView {
   #rescale(ratio) {
     if (this.tween) this.tween.to = { ...this.tween.to, distance: this.tween.to.distance * ratio };
     const { target } = this.controls;
-    this.controls.minDistance *= ratio;
-    this.controls.maxDistance *= ratio;
+    this.controls.minDistance = Math.min(16, this.controls.minDistance * ratio);
+    this.controls.maxDistance = Math.max(this.controls.maxDistance * ratio, (this.plan?.job.tube.length || 300) * 4.5);
     this.camera.position.sub(target).multiplyScalar(ratio).add(target);
   }
 
@@ -763,6 +969,9 @@ export class TubeView {
 
   #tick = now => {
     this.queued = 0;
+    const dt = this.lastTick ? (now - this.lastTick) / 1000 : 1 / 60;
+    this.lastTick = now;
+
     if (this.tween) {
       const t = Math.min(1, (now - this.tween.start) / this.tween.length);
       this.#pose(this.tween.from, this.tween.to, ease(Math.max(0, t)));
@@ -771,6 +980,12 @@ export class TubeView {
     } else {
       this.controls.update();
     }
+
+    if (this.look.mode === 'sim' && (this.simActiveTorch || this.sparks.hasActive())) {
+      const stillAlive = this.sparks.update(dt);
+      if (stillAlive) this.#invalidate();
+    }
+
     this.#advanceFalling(now);
     this.#render();
   };
@@ -784,6 +999,14 @@ export class TubeView {
   dispose() {
     cancelAnimationFrame(this.queued);
     this.queued = 0;
+    this.canvas.removeEventListener('pointerdown', this.#down);
+    this.canvas.removeEventListener('pointermove', this.#move);
+    this.canvas.removeEventListener('pointerup', this.#up);
+    this.canvas.removeEventListener('pointercancel', this.#up);
+    this.#clearFalling();
+    this.sparks?.dispose();
+    this.torch?.disposeTextures?.();
+    this.envTexture?.dispose();
     const disposed = new Set();
     const disposeMaterial = mat => {
       if (!mat || disposed.has(mat)) return;

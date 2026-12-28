@@ -48,6 +48,7 @@ export function blankJob() {
 
 export function defaultMachine() {
   return {
+    processKind: 'plasma',
     controller: 'grblhal',
     rotaryWord: 'A',
     rotaryUnits: 'deg',
@@ -55,10 +56,12 @@ export function defaultMachine() {
     units: 'mm',
     chuck: 'left',
     chuckKeepOut: 0,
+    workpieceOffsetX: 0,
     safeZ: 0,
     rotaryLimit: 0,
     unwindRotary: false,
     dwellUnits: 's',
+    qtplasmacOhmic: false,
     torchOn: '',
     torchOff: '',
     thcOn: '',
@@ -72,6 +75,7 @@ export function defaultMachine() {
     leadOut: 0,
     head: {
       touchOff: true,
+      capacitiveFollow: false,
       followHeight: true,
       switchTravel: 1.5,
       probeFeed: 600,
