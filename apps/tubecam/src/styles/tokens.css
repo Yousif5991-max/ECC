@@ -1,0 +1,71 @@
+@font-face { font-family: "B612"; font-weight: 400; font-display: block; src: url("@fontsource/b612/files/b612-latin-400-normal.woff2") format("woff2"); }
+@font-face { font-family: "B612"; font-weight: 700; font-display: block; src: url("@fontsource/b612/files/b612-latin-700-normal.woff2") format("woff2"); }
+@font-face { font-family: "JetBrains Mono"; font-weight: 400; font-display: block; src: url("@fontsource/jetbrains-mono/files/jetbrains-mono-latin-400-normal.woff2") format("woff2"); }
+
+/*
+ * Enamel: the grey-green machine tools are painted, chosen to rest the eyes.
+ * Dye: layout blue. Marks what you are working on and what you can press.
+ * Arc: orange. Only ever means the torch and its path.
+ * Window: dark display. Anything the machine says, positions and G-code.
+ */
+.app {
+  --font: "B612", system-ui, sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, monospace;
+
+  --plate: #e5eae3;
+  --well: #d2dad1;
+  --face: #f7f9f5;
+  --line: #bcc7bc;
+  --edge: #75837a;
+  --ink: #17211c;
+  --ink-2: #47554d;
+  --dye: #1f2f9c;
+  --dye-fill: #1f2f9c;
+  --on-dye: #ffffff;
+  --dye-wash: #d6dcf2;
+  --arc: #b23608;
+  --arc-fill: #d9480f;
+  --warn: #6f4a00;
+  --warn-wash: #f3e5bf;
+  --stop: #a11f10;
+  --stop-wash: #f7dcd5;
+  --window: #14201b;
+  --window-2: #1e2c26;
+  --window-ink: #dff1e6;
+  --window-dim: #93a99d;
+  --stage-top: #e2e9e1;
+  --stage-low: #c4cfc4;
+  --lift: 0 1px 2px rgb(23 33 28 / 0.14), 0 6px 18px rgb(23 33 28 / 0.10);
+
+  --r-control: 8px;
+  --r-sheet: 16px;
+  color-scheme: light;
+}
+
+.app[data-theme="dark"] {
+  --plate: #1d2521;
+  --well: #131916;
+  --face: #2b3630;
+  --line: #3b4841;
+  --edge: #7d8d84;
+  --ink: #e9efea;
+  --ink-2: #b0bdb5;
+  --dye: #afbbff;
+  --dye-fill: #4456d8;
+  --on-dye: #ffffff;
+  --dye-wash: #2c3769;
+  --arc: #ff9360;
+  --arc-fill: #f0561d;
+  --warn: #f1c874;
+  --warn-wash: #41351a;
+  --stop: #ffa796;
+  --stop-wash: #4b231c;
+  --window: #0a0f0d;
+  --window-2: #161f1b;
+  --window-ink: #dff1e6;
+  --window-dim: #8fa598;
+  --stage-top: #35413b;
+  --stage-low: #1a221e;
+  --lift: 0 1px 2px rgb(0 0 0 / 0.4), 0 6px 18px rgb(0 0 0 / 0.3);
+  color-scheme: dark;
+}
