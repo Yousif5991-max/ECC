@@ -1,7 +1,7 @@
 /** Machine, floating head, Claude and display settings. */
 
 import { useId, useState } from 'preact/hooks';
-import { CONTROLLERS } from '../engine/gcode.mjs';
+import { CONTROLLERS, validateCustomCode } from '../engine/gcode.mjs';
 import { bare } from '../state/format.mjs';
 import { isInstalled, readSecret, writeSecret } from '../state/host.mjs';
 import { Choice, Notice, NumberField, Segmented, Select, Switch } from './controls.mjs';
@@ -40,6 +40,7 @@ function Machine() {
       ${field('rapidX', 'X rapid', 100, 60000, { kind: 'rate', step: 500 })}
       ${field('rapidA', `${word} rapid`, 90, 72000, { kind: 'turnRate' })}
       ${field('rapidZ', 'Z rapid', 100, 30000, { kind: 'rate', step: 500 })}
+      ${field('safeZ', 'Safe machine Z', -500, 500, { note: 'G53 Z retract before first rapid move (0 = Z home)', step: 1 })}
     </div>
     <h3>Leads</h3>
     <div class="rows">
@@ -48,6 +49,7 @@ function Machine() {
       ${field('leadOut', 'Lead-out', 0, 30, { note: 'Exits into waste after overcut (0 = off)', step: 0.5 })}
     </div>
     <h3>Torch &amp; THC (optional)</h3>
+    ${['torchOn', 'torchOff', 'thcOn', 'thcOff'].map(k => validateCustomCode(k, machine[k])).filter(Boolean).map(msg => html`<${Notice} key=${msg} level="error">${msg}</${Notice}>`) }
     <div class="rows">
       <label class="field"><span>Torch on code</span><input class="text-field mono" type="text" placeholder=${post.on} value=${machine.torchOn ?? ''} onInput=${e => set({ torchOn: e.currentTarget.value })} /></label>
       <label class="field"><span>Torch off code</span><input class="text-field mono" type="text" placeholder=${post.off} value=${machine.torchOff ?? ''} onInput=${e => set({ torchOff: e.currentTarget.value })} /></label>

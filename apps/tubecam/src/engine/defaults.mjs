@@ -55,7 +55,7 @@ export function defaultMachine() {
     units: 'mm',
     chuck: 'left',
     chuckKeepOut: 0,
-    safeZ: null,
+    safeZ: 0,
     rotaryLimit: 0,
     unwindRotary: false,
     dwellUnits: 's',

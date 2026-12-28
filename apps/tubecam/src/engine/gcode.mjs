@@ -23,6 +23,40 @@ const TYPE_NAMES = {
   hole: 'hole', slot: 'slot', rect: 'rectangle', polygon: 'polygon', branch: 'branch hole',
 };
 
+const FORBIDDEN_MCODES = new Set([0, 1, 2, 6, 30, 98, 99]);
+const SAFE_MCODE_RE = /^M(\d+(?:\.\d+)?)(?:\s+(?:\$\d+|[SPQLEH]-?\d+(?:\.\d+)?))*$/i;
+
+/**
+ * Validates a custom torch/THC command string.
+ * Only single-line M-codes with safe non-motion parameters are allowed (no G-codes,
+ * no newlines/comments/injection, and torchOff cannot be a torch-on M3/M4 command).
+ * Returns null if valid, or a plain-English error string if invalid.
+ */
+export function validateCustomCode(kind, value) {
+  if (value === undefined || value === null || value === '') return null;
+  if (typeof value !== 'string') return `${kind} must be a G-code M-command string.`;
+  if (/[\r\n();%*\0]/.test(value) || /[^\x20-\x7e]/.test(value)) {
+    return `${kind} must be a single-line ASCII M-code with no newlines or comments.`;
+  }
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+  const m = trimmed.match(SAFE_MCODE_RE);
+  if (!m) {
+    return `${kind} ("${trimmed}") must be a single M-code without G-codes or motion words.`;
+  }
+  const codeNum = Math.floor(Number(m[1]));
+  if (FORBIDDEN_MCODES.has(codeNum)) {
+    return `${kind} cannot use program-control code M${codeNum}.`;
+  }
+  if (kind === 'torchOff' && (codeNum === 3 || codeNum === 4)) {
+    return `torchOff ("${trimmed}") cannot be a torch-on command (M3/M4).`;
+  }
+  if (kind === 'torchOn' && codeNum === 5) {
+    return `torchOn ("${trimmed}") cannot be a torch-off command (M5).`;
+  }
+  return null;
+}
+
 /** Controllers expect plain ASCII comments without nested brackets. */
 const comment = text => `(${text.replace(/[^\x20-\x7e]/g, '').replace(/[()]/g, '')})`;
 
@@ -50,13 +84,16 @@ function formats(machine, profile) {
   };
 }
 
-/** Format dwell P parameter according to controller conventions. */
+/** Format dwell P parameter according to controller conventions without scientific notation. */
 function formatDwell(controller, delay, dwellUnits = 's') {
+  if (!Number.isFinite(delay) || delay <= 0) return controller === 'mach' && dwellUnits !== 'ms' ? '0.0' : '0';
   if (controller === 'mach') {
     if (dwellUnits === 'ms') return String(Math.round(delay * 1000));
-    return Number.isInteger(delay) ? delay.toFixed(1) : String(delay);
+    const trimmed = delay.toFixed(4).replace(/(\.\d*?[1-9])0+$|\.0+$/, '$1');
+    return trimmed.includes('.') ? trimmed : `${trimmed}.0`;
   }
-  return String(delay);
+  const trimmed = delay.toFixed(4).replace(/(\.\d*?[1-9])0+$|\.0+$/, '$1');
+  return trimmed === '-0' ? '0' : trimmed;
 }
 
 /** What the operator should know before starting, at the top of the file. */
@@ -67,10 +104,14 @@ function notes(job, machine, process, cuts) {
     `Tube ${sizeText(job.tube)} mm, part length ${job.tube.length} mm`,
     `X0 is the left tip of the part. ${word}0 is the top of the tube. Set work zeros in G54.`,
     machine.head.touchOff
-      ? 'Z is set by touch-off at every pierce. Park the head clear of the tube.'
+      ? 'Z is set by touch-off at every pierce. Home Z and verify probe travel reaches the tube from safe Z.'
       : 'Set Z0 on the top of the tube before starting.',
   ];
-  if (!CONTROLLERS[machine.controller].dwell) out.push(`Set PIERCE_DELAY to ${process.pierceDelay} s in the QtPlasmaC material.`);
+  if (machine.head.touchOff) {
+    out.push('Touch-off sets a Z-only G92 offset (G92.1 is omitted to preserve X/rotary zeros); confirm with a dry run on your controller.');
+  }
+  const post = CONTROLLERS[machine.controller];
+  if (post && !post.dwell) out.push(`Set PIERCE_DELAY to ${process.pierceDelay} s in the QtPlasmaC material.`);
   let extraLeft = 0;
   let extraRight = 0;
   for (const cut of cuts) {
@@ -90,13 +131,15 @@ function notes(job, machine, process, cuts) {
 }
 
 export function writeGcode({ job, machine, process, profile, cuts, steps }) {
-  const post = CONTROLLERS[machine.controller];
+  const post = CONTROLLERS[machine.controller] ?? CONTROLLERS.grblhal;
   const { inch, fixed, len, rate, rotary } = formats(machine, profile);
   const word = machine.rotaryWord;
-  const torchOn = machine.torchOn?.trim() || post.on;
-  const torchOff = machine.torchOff?.trim() || post.off;
-  const thcOn = machine.thcOn?.trim() || '';
-  const thcOff = machine.thcOff?.trim() || '';
+  const safeCode = (kind, raw, fallback) => (!validateCustomCode(kind, raw) && raw?.trim()) ? raw.trim() : fallback;
+  const torchOn = safeCode('torchOn', machine.torchOn, post.on);
+  const rawOff = safeCode('torchOff', machine.torchOff, post.off);
+  const torchOff = rawOff === torchOn ? post.off : rawOff;
+  const thcOn = safeCode('thcOn', machine.thcOn, '');
+  const thcOff = safeCode('thcOff', machine.thcOff, '');
 
   const lines = [];
   const add = (text, step) => lines.push({
@@ -127,11 +170,13 @@ export function writeGcode({ job, machine, process, profile, cuts, steps }) {
   if (Number.isFinite(machine.safeZ)) {
     add(comment('Safe machine-Z retract before first rapid move'));
     add(`G53 G0 Z${len(machine.safeZ)}`);
-  } else {
+  } else if (!head.touchOff) {
     const initZ = len(head.clearance);
     last.Z = initZ;
     add(comment('Retract Z to safe clearance before first rapid move'));
     add(`G0 Z${initZ}`);
+  } else {
+    add(comment('Safe Z not set: confirm torch is parked clear of tube before first rapid move'));
   }
 
   const top = profile.at(0).z;
@@ -202,7 +247,7 @@ export function writeGcode({ job, machine, process, profile, cuts, steps }) {
   }
   // Do not emit G92.1 unconditionally so operator X/rotary G92 offsets are preserved.
   if (head.touchOff) {
-    add(comment('Touch-off used G92 Z only; G92.1 omitted to preserve G54/X/rotary zeros'));
+    add(comment('Touch-off left a Z-only G92 offset active; G92.1 omitted to preserve G54/X/rotary zeros (dry-run to confirm on your controller)'));
   }
   add('M30');
   return { lines, extension: post.extension };

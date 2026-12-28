@@ -95,7 +95,7 @@ export function createSession(store, ask = askClaude) {
       think(id);
     },
     retry(id) {
-      store.dropPreview();
+      settle();
       think(id);
     },
     stop: () => running?.abort(),
@@ -105,9 +105,29 @@ export function createSession(store, ask = askClaude) {
       if (open && !show(open.id)) update(open.id, { state: 'dropped' });
     },
     apply(id) {
-      const ready = store.get().proposal || show(id);
-      if (ready) store.takePreview();
-      update(id, { state: ready ? 'applied' : 'dropped' });
+      const { talk, job, machine } = store.get();
+      const entry = talk.find(t => t.id === id);
+      if (!entry?.ops?.length) {
+        store.dropPreview();
+        update(id, { state: 'dropped' });
+        return;
+      }
+      const { job: next, changes, warnings } = applyOps(job, entry.ops, machine.units);
+      if (!changes.length) {
+        store.dropPreview();
+        update(id, { state: 'dropped' });
+        return;
+      }
+      store.edit(() => next);
+      store.set({
+        talk: store.get().talk.map(t => (
+          t.id === id
+            ? { ...t, state: 'applied', changes, warnings }
+            : t.state === 'suggested'
+              ? { ...t, state: 'dropped' }
+              : t
+        )),
+      });
     },
     discard(id) {
       store.dropPreview();

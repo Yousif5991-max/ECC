@@ -43,11 +43,15 @@ export function SimulatePanel({ player }) {
     return [...byCut.values()];
   }, [plan]);
 
-  if (!duration) return html`<div class="panel"><${Notice} level="info">There is nothing to cut yet. Give an end a cut, or add an opening.</${Notice}></div>`;
+  const activeDuration = Math.min(duration, plan.duration);
+  const clampedTime = Math.min(time, plan.duration);
+  const at = plan.steps.length ? sampleSteps(plan.steps, clampedTime) : null;
+  const cut = at ? plan.cuts[at.step.op] : null;
+  if (!activeDuration || !at || !cut) {
+    return html`<div class="panel"><${Notice} level="info">There is nothing to cut yet. Give an end a cut, or add an opening.</${Notice}></div>`;
+  }
 
-  const at = sampleSteps(plan.steps, time);
-  const done = time >= duration;
-  const cut = plan.cuts[at.step.op];
+  const done = clampedTime >= activeDuration;
   const show = (mm, digits = units === 'in' ? 3 : 1) => toShown(mm, units).toFixed(digits);
   const axis = (name, unit, value) => html`<div><dt><span>${name}</span><span>${unit}</span></dt><dd>${value}</dd></div>`;
 

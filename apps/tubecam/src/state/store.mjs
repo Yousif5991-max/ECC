@@ -4,7 +4,7 @@ import { createPlan } from '../engine/plan.mjs';
 import { blankJob, defaultJob, defaultMachine, newId, newOpening } from '../engine/defaults.mjs';
 import { fitTube } from '../engine/limits.mjs';
 import { length } from './format.mjs';
-import { loadLocal, saveLocal } from './host.mjs';
+import { hasCorruptKey, loadLocal, saveLocal } from './host.mjs';
 
 const HISTORY = 60;
 const MERGE_MS = 900;
@@ -26,10 +26,12 @@ export function createStore() {
         }
       })
     : [];
+  const corruptStorage = hasCorruptKey('jobs') || (Array.isArray(saved) && validSaved.length < saved.length);
   const jobs = validSaved.length ? validSaved : [defaultJob()];
   const job = jobs[0];
 
   let state = {
+    corruptStorage,
     jobs,
     job,
     machine,
@@ -87,12 +89,16 @@ export function createStore() {
     /** Change the job. Quick edits to the same field become one undo step. */
     edit(change, key = null, extra) {
       const next = typeof change === 'function' ? change(state.job) : { ...state.job, ...change };
+      // Validate before mutating undo/redo history so failed edits leave history intact.
+      const plan = planFor(next, state.machine);
       const now = Date.now();
       const merge = key && key === lastEdit.key && now - lastEdit.at < MERGE_MS;
       if (!merge) past = [...past.slice(-HISTORY), state.job];
       lastEdit = { key, at: now };
       future = [];
-      show(next, extra);
+      set({
+        job: next, jobs: keep(next), plan, proposal: null, proposed: [], toast: null, ...extra,
+      });
     },
     /** Ends the current run of merged edits, for example when a drag stops. */
     settle() {
@@ -100,6 +106,7 @@ export function createStore() {
     },
     undo() {
       if (!past.length) return;
+      lastEdit = { key: null, at: 0 };
       future = [state.job, ...future];
       const next = past[past.length - 1];
       past = past.slice(0, -1);
@@ -107,6 +114,7 @@ export function createStore() {
     },
     redo() {
       if (!future.length) return;
+      lastEdit = { key: null, at: 0 };
       past = [...past, state.job];
       const [next, ...rest] = future;
       future = rest;
@@ -175,6 +183,7 @@ export function createStore() {
       const next = state.jobs.find(j => j.id === id);
       past = [];
       future = [];
+      lastEdit = { key: null, at: 0 };
       const jobsNow = [next, ...state.jobs.filter(j => j.id !== id)];
       saveLocal('jobs', jobsNow);
       set({ job: next, jobs: jobsNow, plan: planFor(next, state.machine), editing: null, adding: false, proposal: null, proposed: [], talk: [], toast: null, dialog: null, refit: state.refit + 1 });

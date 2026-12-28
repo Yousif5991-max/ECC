@@ -19,7 +19,7 @@ test('Critical #1: emits torch-off and safe Z retract before first rapid X/rotar
   const lines = gcodeLines(defaultJob(), defaultMachine());
   const firstRapidXY = lines.findIndex(l => /^G0 [XYABC]/.test(l));
   const torchOffIdx = lines.indexOf('M5');
-  const retractZIdx = lines.findIndex(l => /^G0 Z/.test(l));
+  const retractZIdx = lines.findIndex(l => /^(?:G53 )?G0 Z/.test(l));
   assert.ok(torchOffIdx > 0 && torchOffIdx < firstRapidXY, 'torch off before first rapid travel');
   assert.ok(retractZIdx > torchOffIdx && retractZIdx < firstRapidXY, 'safe Z retract before first rapid travel');
 

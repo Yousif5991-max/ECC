@@ -6,7 +6,7 @@
  * Before matching, lengths are rewritten as #mm and angles as @degrees.
  */
 
-const N = String.raw`(?<![\d.])-?\d+(?:\.\d+)?`;
+const N = String.raw`(?<![\d./a-wyzA-WYZ])-?\d+(?:\.\d+)?(?![\d./]|[eE][+-]?\d)`;
 const L = String.raw`(?<![@#~\d.])[#~]?${N}`;
 const UNIT = String.raw`(mm|cm|m\b|inch(?:es)?|in(?!\s+(?:the|a|it|both|each)\b)\b|")`;
 const NOUN = String.raw`(?:holes?|slots?|slotted|obrounds?|rectang\w*|windows?|openings?|cut-?outs?|triang\w*|pentagon\w*|hex\w*|octagon\w*|branch\w*)`;
@@ -49,8 +49,8 @@ function normalise(text, units) {
     .replace(/[\u201c\u201d]/g, '"')
     .replace(/(?<=\d),(?=\d{3}(?!\d))/g, '')
     .replace(/(\d),(\d{1,2})(?!\d)/g, '$1.$2')
-    .replace(/(\d+)[\s-]+(\d+)\/(\d+)/g, (_, whole, a, b) => String(Number(whole) + a / b))
-    .replace(/(\d+)\/(\d+)/g, (_, a, b) => String(a / b))
+    .replace(/(\d+)[\s-]+(\d+)\/(\d+)/g, (m, whole, a, b) => (Number(b) === 0 ? m : String(Number(whole) + a / b)))
+    .replace(/(\d+)\/(\d+)/g, (m, a, b) => (Number(b) === 0 ? m : String(a / b)))
     .replace(/\b(two|three|four|five|six|seven|eight|nine|ten|twelve)\b/g, word => COUNTS[word])
     .replace(/\ba pair of\b/g, '2')
     .replace(/\b(?:left and right|right and left|both of the)\b/g, 'both')
@@ -332,6 +332,9 @@ function readProcess(p) {
 
 /** Returns the operations found and the words that were not understood. */
 export function readRequest(text, job, units = 'mm') {
+  if (/\b[gm]\d+(?:\s*[xyzabcfsp]-?\d)/i.test(text) || /^\s*[gm]\d+\b/i.test(text)) {
+    return { ops: [], missed: [text.trim()] };
+  }
   const ops = [];
   const missed = [];
   for (const part of split(normalise(text, units))) {

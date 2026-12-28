@@ -7,6 +7,7 @@
  */
 
 import { wrapS } from './profile.mjs';
+import { MAX_TOTAL_CUTS } from './limits.mjs';
 
 const RAD = Math.PI / 180;
 const FACE_ORDER = ['top', 'back', 'bottom', 'front'];
@@ -25,6 +26,10 @@ function localOutline(cut) {
   };
 
   if (cut.type === 'hole' || cut.type === 'branch') {
+    if (!Number.isFinite(cut.size) || cut.size <= 0) throw new RangeError('invalid-opening');
+    if (cut.type === 'branch' && (!Number.isFinite(cut.angle ?? 90) || (cut.angle ?? 90) <= 0 || (cut.angle ?? 90) > 90)) {
+      throw new RangeError('invalid-opening');
+    }
     const steps = Math.min(160, Math.max(48, Math.ceil(cut.size * Math.PI)));
     for (let i = 0; i < steps; i++) {
       const t = (i / steps) * 2 * Math.PI;
@@ -34,6 +39,9 @@ function localOutline(cut) {
   }
 
   if (cut.type === 'polygon') {
+    if (!Number.isFinite(cut.size) || cut.size <= 0 || !Number.isFinite(cut.sides) || cut.sides < 3) {
+      throw new RangeError('invalid-opening');
+    }
     const sides = Math.round(cut.sides);
     const reach = cut.size / 2 / Math.cos(Math.PI / sides);
     const corner = i => {
@@ -103,6 +111,17 @@ function copiesAround(profile, cut) {
 
 /** Every copy of an opening. Throws a RangeError when the shape cannot fit. */
 export function openingInstances(profile, cut) {
+  if (!Number.isFinite(cut.x)) throw new RangeError('invalid-opening');
+  if (cut.pitch !== undefined && !Number.isFinite(cut.pitch)) throw new RangeError('invalid-opening');
+  if (cut.count !== undefined && (!Number.isFinite(cut.count) || cut.count < 1)) throw new RangeError('invalid-opening');
+  if (cut.around !== undefined && (!Number.isFinite(cut.around) || cut.around < 1)) throw new RangeError('invalid-opening');
+  if (profile.kind === 'round' && cut.at !== undefined && !Number.isFinite(cut.at)) throw new RangeError('invalid-opening');
+  if (profile.kind === 'rect' && cut.offset !== undefined && !Number.isFinite(cut.offset)) throw new RangeError('invalid-opening');
+  const count = Math.max(1, Math.round(cut.count ?? 1));
+  const aroundRaw = Math.max(1, Math.round(cut.around ?? 1));
+  const around = profile.kind === 'rect' && aroundRaw > 1 ? Math.min(aroundRaw, 4) : aroundRaw;
+  if (count * around > MAX_TOTAL_CUTS) throw new RangeError('too-many-cuts');
+
   const turn = (cut.type === 'hole' || cut.type === 'branch' ? 0 : cut.turn ?? 0) * RAD;
   const cos = Math.cos(turn);
   const sin = Math.sin(turn);
@@ -125,7 +144,6 @@ export function openingInstances(profile, cut) {
   const shape = outline.map(place);
 
   const instances = [];
-  const count = Math.max(1, Math.round(cut.count ?? 1));
   for (let i = 0; i < count; i++) {
     for (const centreS of copiesAround(profile, cut)) {
       const centre = { s: wrapS(profile, centreS), x: cut.x + i * (cut.pitch ?? 0) };
@@ -154,9 +172,13 @@ export function endDepth(profile, end) {
   });
 
   let raw;
+  if (!Number.isFinite(end.angle)) throw new RangeError('invalid-end-angle');
   if (end.type === 'miter') {
+    if (end.angle < 0 || end.angle > 75) throw new RangeError('invalid-end-angle');
     raw = (phi, r) => -Math.tan(lean) * local(phi, r).along;
   } else {
+    if (end.angle < 30 || end.angle > 90) throw new RangeError('invalid-end-angle');
+    if (!Number.isFinite(end.mate) || end.mate <= 0) throw new RangeError('mate-too-narrow');
     const header = end.mate / 2;
     raw = (phi, r) => {
       const { across, along } = local(phi, r);

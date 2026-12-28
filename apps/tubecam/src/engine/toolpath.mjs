@@ -2,6 +2,7 @@
 
 import { endDepth, openingInstances, openingMinWidth } from './shapes.mjs';
 import { wrapS } from './profile.mjs';
+import { MAX_TOTAL_CUTS } from './limits.mjs';
 
 const DEG = 180 / Math.PI;
 const WRAP_STEP = 1.2;
@@ -135,7 +136,9 @@ function densify(profile, points) {
   for (let i = 1; i < points.length; i++) {
     const a = points[i - 1];
     const b = points[i];
-    const parts = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.s - a.s) / step));
+    const dist = Math.hypot(b.x - a.x, b.s - a.s);
+    if (!Number.isFinite(dist)) throw new RangeError('invalid-path');
+    const parts = Math.min(10000, Math.max(1, Math.ceil(dist / step)));
     for (let k = 1; k <= parts; k++) {
       out.push({ s: a.s + ((b.s - a.s) * k) / parts, x: a.x + ((b.x - a.x) * k) / parts });
     }
@@ -168,7 +171,8 @@ function endContour(profile, depth, side, length) {
 /** One entry per physical cut. `error` is set when it cannot be made. */
 export function buildCuts(job, machine, process, profile) {
   const { length } = job.tube;
-  const half = process.kerf / 2;
+  const kerf = Number.isFinite(process.kerf) && process.kerf >= 0 ? process.kerf : 0;
+  const half = kerf / 2;
   const ends = {};
   const cuts = [];
 
@@ -191,7 +195,10 @@ export function buildCuts(job, machine, process, profile) {
       const period = side === 'left' ? profile.perimeter : -profile.perimeter;
       const contour = endContour(profile, depth, side, length);
       cut.contour = contour;
-      cut.path = addLeads(offsetLeft(contour, half, period), period, machine.leadIn, machine.overcut, machine.leadOut ?? 0);
+      const leadIn = Number.isFinite(machine.leadIn) && machine.leadIn >= 0 ? machine.leadIn : 0;
+      const overcut = Number.isFinite(machine.overcut) && machine.overcut >= 0 ? machine.overcut : 0;
+      const leadOut = Number.isFinite(machine.leadOut) && machine.leadOut >= 0 ? machine.leadOut : 0;
+      cut.path = addLeads(offsetLeft(contour, half, period), period, leadIn, overcut, leadOut);
       cut.x = side === 'left' ? 0 : length;
     }
     cuts.push(cut);
@@ -199,6 +206,10 @@ export function buildCuts(job, machine, process, profile) {
 
   for (const opening of job.openings) {
     const base = { source: opening.id, kind: 'opening', type: opening.type };
+    if (cuts.length >= MAX_TOTAL_CUTS) {
+      cuts.push({ ...base, copy: 0, copies: 1, error: 'too-many-cuts' });
+      continue;
+    }
     let instances;
     try {
       instances = openingInstances(profile, opening);
@@ -209,16 +220,19 @@ export function buildCuts(job, machine, process, profile) {
     const narrow = openingMinWidth(opening);
     instances.forEach(({ centre, points }, copy) => {
       const cut = { ...base, copy, copies: instances.length, centre, contour: points, x: centre.x, error: null };
-      if (narrow <= process.kerf * 1.2) {
+      if (narrow <= kerf * 1.2) {
         cut.error = 'smaller-than-kerf';
       } else {
         const offset = offsetLeft(points, half);
         if (isCollapsed(points, offset)) {
           cut.error = 'kerf-collapse';
         } else {
-          const lead = Math.min(machine.leadIn, narrow / 2 - half);
-          const leadOut = Math.min(machine.leadOut ?? 0, Math.max(0, narrow / 2 - half));
-          cut.path = addLeads(offset, 0, lead, Math.min(machine.overcut, narrow / 2), leadOut);
+          const leadIn = Number.isFinite(machine.leadIn) && machine.leadIn >= 0 ? machine.leadIn : 0;
+          const overcut = Number.isFinite(machine.overcut) && machine.overcut >= 0 ? machine.overcut : 0;
+          const leadOutRaw = Number.isFinite(machine.leadOut) && machine.leadOut >= 0 ? machine.leadOut : 0;
+          const lead = Math.min(leadIn, narrow / 2 - half);
+          const leadOut = Math.min(leadOutRaw, Math.max(0, narrow / 2 - half));
+          cut.path = addLeads(offset, 0, lead, Math.min(overcut, narrow / 2), leadOut);
         }
       }
       cuts.push(cut);

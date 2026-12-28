@@ -8,19 +8,34 @@
 
 const bridge = () => globalThis.TubeHost ?? null;
 const memory = new Map();
+const corruptKeys = new Set();
 let storageFallback = false;
 
 export const isInstalled = Boolean(bridge());
 export const isStorageFallback = () => storageFallback;
+export const hasCorruptKey = key => corruptKeys.has(key);
 
 export function loadLocal(key, fallback) {
+  let text = null;
   try {
     const host = bridge();
-    const text = host ? host.load(key) : globalThis.localStorage.getItem(`tubecam.${key}`);
-    return text ? JSON.parse(text) : fallback;
+    text = host ? host.load(key) : globalThis.localStorage.getItem(`tubecam.${key}`);
   } catch {
     storageFallback = true;
     return memory.get(key) ?? fallback;
+  }
+  if (!text) return fallback;
+  try {
+    return JSON.parse(text);
+  } catch {
+    corruptKeys.add(key);
+    // Preserve raw corrupt text under a backup key so it is never silently lost.
+    try {
+      const host = bridge();
+      if (host) host.save(`${key}.corrupt`, text);
+      else globalThis.localStorage.setItem(`tubecam.${key}.corrupt`, text);
+    } catch { /* ignore backup error */ }
+    return fallback;
   }
 }
 

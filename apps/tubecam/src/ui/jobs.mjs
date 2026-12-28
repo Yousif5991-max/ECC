@@ -2,7 +2,8 @@
 
 import { useId } from 'preact/hooks';
 import { bare, tubeSummary } from '../state/format.mjs';
-import { IconButton } from './controls.mjs';
+import { isStorageFallback } from '../state/host.mjs';
+import { IconButton, Notice } from './controls.mjs';
 import { html, useStore } from './h.mjs';
 import { Icon } from './icons.mjs';
 
@@ -11,6 +12,8 @@ export function Jobs() {
   const { units } = machine;
   const id = useId();
   return html`
+    ${isStorageFallback() && html`<${Notice} level="warn">Local storage is unavailable here; parts are kept only for this session.</${Notice}>`}
+    ${store.get().corruptStorage && html`<${Notice} level="warn">Some saved part data could not be loaded and was preserved without overwriting.</${Notice}>`} 
     <div class="field">
       <label for=${id}>Name of this part</label>
       <input id=${id} class="text-field" type="text" maxlength="60" value=${job.name}

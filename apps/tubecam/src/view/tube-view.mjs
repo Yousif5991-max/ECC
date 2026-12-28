@@ -783,6 +783,27 @@ export class TubeView {
 
   dispose() {
     cancelAnimationFrame(this.queued);
+    this.queued = 0;
+    const disposed = new Set();
+    const disposeMaterial = mat => {
+      if (!mat || disposed.has(mat)) return;
+      disposed.add(mat);
+      for (const value of Object.values(mat)) {
+        if (value && typeof value === 'object' && typeof value.dispose === 'function' && !disposed.has(value)) {
+          disposed.add(value);
+          value.dispose();
+        }
+      }
+      mat.dispose?.();
+    };
+    this.scene?.traverse(obj => {
+      if (obj.geometry && !disposed.has(obj.geometry)) {
+        disposed.add(obj.geometry);
+        obj.geometry.dispose?.();
+      }
+      if (Array.isArray(obj.material)) obj.material.forEach(disposeMaterial);
+      else if (obj.material) disposeMaterial(obj.material);
+    });
     this.controls.dispose();
     this.renderer.dispose();
   }
