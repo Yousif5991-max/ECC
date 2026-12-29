@@ -134,6 +134,30 @@ export function Stage({ player, viewApi }) {
     view.current?.setLook({ mode: MODES[tab] ?? 'part', marked, editing: open, flat });
   }, [tab, marked, open, flat]);
 
+  // Sync loaded digital-twin STL meshes into the live TubeView (memory-only, never localStorage).
+  const twinMeshes = state.twinMeshes ?? {};
+  const loadedSlots = useRef(new Map());
+  useEffect(() => {
+    const v = view.current;
+    if (!v) return;
+    const prev = loadedSlots.current;
+    for (const slot of [...prev.keys()]) {
+      if (!twinMeshes[slot]) {
+        v.clearTwinMesh(slot);
+        prev.delete(slot);
+      }
+    }
+    for (const [slot, item] of Object.entries(twinMeshes)) {
+      if (prev.get(slot) === item.buffer) continue;
+      try {
+        v.setTwinMesh(slot, item.buffer, item.name);
+        prev.set(slot, item.buffer);
+      } catch (err) {
+        store.toast(err?.message || `Could not load ${slot} STL.`);
+      }
+    }
+  }, [twinMeshes]);
+
   // Go to a cut when it is the only one marked, and back out afterwards.
   const only = marked.length === 1 ? marked[0] : null;
   const near = useRef(null);

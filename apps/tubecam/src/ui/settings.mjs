@@ -1,16 +1,59 @@
 /** Starfire 5-axis fiber-laser machine, capacitive head, AI and display settings. */
 
-import { useId, useState } from 'preact/hooks';
+import { useId, useRef, useState } from 'preact/hooks';
 import { CONTROLLERS } from '../engine/gcode.mjs';
 import { EGYPT_MACHINE_PRESETS, STARFIRE_MODELS, defaultMachine } from '../engine/defaults.mjs';
 import { LASER_POWERS_KW } from '../engine/materials.mjs';
 import { bare } from '../state/format.mjs';
 import { isInstalled, readSecret, writeSecret } from '../state/host.mjs';
+import { TWIN_SLOTS, parseStlBuffer } from '../view/twin-loader.mjs';
 import { Choice, Notice, NumberField, Segmented, Select, Switch } from './controls.mjs';
 import { html, useStore } from './h.mjs';
 
 const SECTIONS = [['machine', 'Machine'], ['head', 'Laser Head'], ['ai', 'AI'], ['display', 'Display']];
 export const isSettings = dialog => SECTIONS.some(([key]) => key === dialog);
+
+function DigitalTwinMeshes() {
+  const [{ twinMeshes = {} }, store] = useStore();
+  const refs = useRef({});
+  const onPick = async (slot, e) => {
+    const file = e.currentTarget.files?.[0];
+    e.currentTarget.value = '';
+    if (!file) return;
+    try {
+      const buffer = await file.arrayBuffer();
+      const parsed = parseStlBuffer(buffer);
+      const sizeStr = parsed.size.join(' \u00d7 ');
+      const meta = { name: file.name, buffer, triangles: parsed.triangles, size: parsed.size };
+      parsed.geometry.dispose();
+      store.set({ twinMeshes: { ...store.get().twinMeshes, [slot]: meta } });
+      store.toast(`Loaded ${file.name} (${parsed.triangles.toLocaleString()} tris, ${sizeStr} mm).`);
+    } catch (err) {
+      store.toast(err?.message || 'Could not parse STL mesh.');
+    }
+  };
+  const onClear = slot => {
+    const next = { ...(store.get().twinMeshes ?? {}) };
+    delete next[slot];
+    store.set({ twinMeshes: next });
+  };
+  return html`
+    <h3>Digital Twin STL Meshes</h3>
+    <p class="hint">Load real CAD <code>.stl</code> files (binary or ASCII, max 25 MB) into the 3D viewport. Kept in memory only (not saved to localStorage).</p>
+    <div class="rows">
+      ${TWIN_SLOTS.map(slot => {
+        const entry = twinMeshes[slot.id];
+        return html`<div class="field" key=${slot.id}>
+          <span>${slot.label}${entry ? ` — ${entry.name} (${entry.triangles.toLocaleString()} tris, ${entry.size.join('\u00d7')} mm)` : ''}</span>
+          <div class="actions" style="gap:6px">
+            <input type="file" accept=".stl" hidden ref=${el => { refs.current[slot.id] = el; }} onChange=${e => onPick(slot.id, e)} />
+            <button type="button" class="button" onClick=${() => refs.current[slot.id]?.click()}>${entry ? 'Replace .stl' : 'Load .stl'}</button>
+            ${entry && html`<button type="button" class="button" onClick=${() => onClear(slot.id)}>Remove</button>`}
+          </div>
+        </div>`;
+      })}
+    </div>`;
+}
 
 function Machine() {
   const [{ machine }, store] = useStore();
@@ -98,7 +141,8 @@ function Machine() {
       <label class="field"><span>Height follower off</span><input class="text-field mono" type="text" placeholder="e.g. M63 P0" value=${machine.heightOff ?? ''} onInput=${e => set({ heightOff: e.currentTarget.value })} /></label>
       <label class="field"><span>Assist gas on</span><input class="text-field mono" type="text" placeholder="e.g. M10" value=${machine.gasOn ?? ''} onInput=${e => set({ gasOn: e.currentTarget.value })} /></label>
       <label class="field"><span>Assist gas off</span><input class="text-field mono" type="text" placeholder="e.g. M11" value=${machine.gasOff ?? ''} onInput=${e => set({ gasOff: e.currentTarget.value })} /></label>
-    </div>`;
+    </div>
+    <${DigitalTwinMeshes} />`;
 }
 
 /** Capacitive fiber-laser nozzle cycle: seek -> pierce height -> cut standoff. */
