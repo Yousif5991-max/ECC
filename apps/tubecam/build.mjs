@@ -29,10 +29,14 @@ async function bundle(entry) {
   return { js: text('.js').replaceAll('</script', '<\\/script'), css: text('.css') };
 }
 
+const withOcct = process.argv.includes('--with-occt');
+const occtTag = withOcct ? '<script src="./occt/occt-import-js.js" defer></script>' : '';
+
 const page = await readFile(src('index.html'), 'utf8');
 const fill = ({ js, css }, body = '<div id="app"></div>') => page
   .replace('<!-- styles -->', () => `<style>${css}</style>`)
   .replace('<!-- body -->', () => body)
+  .replace('<!-- occt -->', () => occtTag)
   .replace('<!-- script -->', () => `<script>${js}</script>`);
 
 await mkdir(join(root, 'dist'), { recursive: true });
@@ -44,7 +48,7 @@ for (const [name, html] of Object.entries(outputs)) {
   await writeFile(join(root, 'dist', name), html);
   console.log(`dist/${name}  ${(html.length / 1024).toFixed(0)} KB`);
 }
-if (process.argv.includes('--with-occt')) {
+if (withOcct) {
   const occtSrc = join(root, 'node_modules', 'occt-import-js', 'dist');
   const occtDst = join(root, 'dist', 'occt');
   await cp(occtSrc, occtDst, { recursive: true });

@@ -87,6 +87,8 @@ export async function saveFile(name, text) {
 }
 
 export async function copyText(text) {
+  const host = bridge();
+  if (host?.copy) return host.copy(text);
   try {
     await navigator.clipboard.writeText(text);
     return true;

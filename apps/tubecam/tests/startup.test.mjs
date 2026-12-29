@@ -417,8 +417,13 @@ test('TubeView constructor throw disposes partial resources cleanly', () => {
   env1.canvas.getContext = () => null;
   assert.throws(() => new TubeView(env1.canvas));
 
-  // 2. Fail mid-constructor (after renderer & studioLight succeeded, e.g. during shader/program setup or OrbitControls)
-  const env2 = createMockWebGLEnv({ failAfterPrograms: 1 });
+  // 2. Fail mid-constructor (after partial listeners were attached)
+  const env2 = createMockWebGLEnv();
+  const origAdd = env2.canvas.addEventListener.bind(env2.canvas);
+  env2.canvas.addEventListener = (type, fn, opts) => {
+    if (type === 'webglcontextlost') throw new Error('Simulated mid-constructor failure');
+    return origAdd(type, fn, opts);
+  };
   assert.throws(() => new TubeView(env2.canvas));
   assert.equal(env2.canvas.listenerCount('pointerdown'), 0);
   assert.equal(env2.canvas.listenerCount('webglcontextlost'), 0);
