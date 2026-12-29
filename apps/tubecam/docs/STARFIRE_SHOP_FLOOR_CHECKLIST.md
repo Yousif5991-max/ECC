@@ -3,6 +3,7 @@
 Use this checklist when running TubeCAM `.cnc` output on your physical **Starfire (`SF-2100C` / `SF-2100S` / `SF-2200S` / `SF-2300S`)** 5-axis fiber-laser tube cutter for the first time.
 
 ## 1. Verify OEM M-Codes & Hardware Config
+
 | Setting in TubeCAM | Starfire Default | Verify on Physical Machine |
 | :--- | :--- | :--- |
 | Laser ON / OFF | `M07` / `M08` | Confirm your machine's shutter/emission macro |
@@ -15,6 +16,7 @@ Use this checklist when running TubeCAM `.cnc` output on your physical **Starfir
 | Pierce dwell | `G04 P` (sec) | Confirm whether controller uses seconds (`P0.4`) or `G04 X0.4` |
 
 ## 2. First-Article Dry Run (Laser OFF!)
+
 1. Copy `<part>.cnc` and `<part>-setup.txt` to USB. Confirm the `CRC32-FNV` hash in the setup sheet matches.
 2. Clamp a **scrap tube** of exact OD/wall/material. Confirm `chuckKeepOut` covers the jaws + tilted nozzle radius.
 3. Zero `G54`: `X0` at left tip, `Y0` on centerline, `A0` top flat, `B0` vertical.
@@ -27,7 +29,9 @@ Use this checklist when running TubeCAM `.cnc` output on your physical **Starfir
 6. Cut one **scrap piece** with laser ON, measure final length, miter angle, hole diameters, and dross. Update cut chart feed/kerf/focus in TubeCAM accordingly.
 
 ## 3. Optional Supabase Cloud Sync Schema (When Connected)
+
 TubeCAM remains **100% offline-first**. When you sign into Supabase, these 4 tables cleanly mirror local storage:
+
 - `machine_profiles (id, owner_id, name, config_json, updated_at)`
 - `parts (id, owner_id, name, tube_json, left_json, right_json, openings_json, process_json, updated_at)`
 - `cut_tables (id, owner_id, power_kw, material, wall_mm, feed, kerf, pierce_s, gas, bar, focus_mm)`
