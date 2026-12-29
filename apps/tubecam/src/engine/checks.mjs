@@ -3,8 +3,15 @@
 import { openingMinWidth } from './shapes.mjs';
 import { wrapS } from './profile.mjs';
 import { CONTROLLERS } from './gcode.mjs';
-import { MAX_TOTAL_CUTS } from './limits.mjs';
+import {
+  STARFIRE_DWELL_MODES,
+  STARFIRE_END_CODES,
+  STARFIRE_FEED_MODES,
+  STARFIRE_MODELS,
+} from './defaults.mjs';
+import { MAX_TOTAL_CUTS, processLimit } from './limits.mjs';
 import { wallInMaterialRange } from './materials.mjs';
+import { resolveTorchCodes } from './safety.mjs';
 
 const DEG = 180 / Math.PI;
 
@@ -35,8 +42,10 @@ export function runChecks({ job, machine, process, profile, ends, cuts, steps },
   for (const cut of cuts) if (cut.error) add('error', cut.source, CUT_ERRORS[cut.error] ?? cut.error);
 
   // Controller & rotary axis validation (#5)
-  const post = CONTROLLERS[machine.controller];
-  if (post && !post.allowedRotaries.includes(machine.rotaryWord)) {
+  const post = machine?.controller && Object.hasOwn(CONTROLLERS, machine.controller) ? CONTROLLERS[machine.controller] : null;
+  if (!post) {
+    add('error', 'machine', `Unknown controller "${machine.controller}".`);
+  } else if (!post.allowedRotaries.includes(machine.rotaryWord)) {
     if (machine.controller === 'grbl') {
       add('error', 'machine', `GRBL 1.1 only supports rotary axis Y (not ${machine.rotaryWord}).`);
     } else if (machine.controller === 'linuxcnc') {
@@ -46,8 +55,73 @@ export function runChecks({ job, machine, process, profile, ends, cuts, steps },
     }
   }
 
+  // Custom torch / THC M-code safety validation
+  for (const e of resolveTorchCodes(machine).errors) {
+    add('error', e.source, e.text);
+  }
+
+  // Starfire controller config validation
+  if (machine.controller === 'starfire' && machine.starfire) {
+    const sf = machine.starfire;
+    if (sf.model !== undefined && !STARFIRE_MODELS.includes(sf.model)) {
+      add('error', 'machine', `Unsupported Starfire controller model "${sf.model}".`);
+    }
+    if (sf.feedMode !== undefined && !STARFIRE_FEED_MODES.includes(sf.feedMode)) {
+      add('error', 'machine', `Invalid Starfire feed mode "${sf.feedMode}" (expected G94 or G93).`);
+    }
+    if (sf.dwellMode !== undefined && !STARFIRE_DWELL_MODES.includes(sf.dwellMode)) {
+      add('error', 'machine', `Invalid Starfire dwell mode "${sf.dwellMode}" (expected G04P, G04X, or internal).`);
+    }
+    if (sf.endCode !== undefined && !STARFIRE_END_CODES.includes(sf.endCode)) {
+      add('error', 'machine', `Invalid Starfire end code "${sf.endCode}" (expected M30 or M02).`);
+    }
+    if (sf.lineNumbers !== undefined && typeof sf.lineNumbers !== 'boolean') {
+      add('error', 'machine', 'Starfire line numbers setting must be true or false.');
+    }
+    if (sf.kerfCancel !== undefined && typeof sf.kerfCancel !== 'boolean') {
+      add('error', 'machine', 'Starfire kerf cancel setting must be true or false.');
+    }
+  }
+
+  // Cutting process range checks
+  const [feedMin, feedMax] = processLimit('feed');
+  if (!Number.isFinite(process.feed) || process.feed < feedMin || process.feed > feedMax) {
+    add('error', 'tube', `Cut feed (${process.feed} mm/min) is outside allowed range (${feedMin}\u2013${feedMax} mm/min).`);
+  }
+  const [kerfMin, kerfMax] = processLimit('kerf');
+  if (!Number.isFinite(process.kerf) || process.kerf < kerfMin || process.kerf > kerfMax) {
+    add('error', 'tube', `Kerf width (${process.kerf} mm) is outside allowed range (${kerfMin}\u2013${kerfMax} mm).`);
+  }
+  const [delayMin, delayMax] = processLimit('pierceDelay');
+  if (!Number.isFinite(process.pierceDelay) || process.pierceDelay < delayMin || process.pierceDelay > delayMax) {
+    add('error', 'tube', `Pierce delay (${process.pierceDelay} s) is outside allowed range (${delayMin}\u2013${delayMax} s).`);
+  }
+
+  // Machine rapid & head feed checks
+  if (!Number.isFinite(machine.travelX) || machine.travelX <= 0) {
+    add('error', 'machine', 'X travel must be a positive number.');
+  }
+  if (!Number.isFinite(machine.rapidX) || machine.rapidX <= 0) {
+    add('error', 'machine', 'X rapid speed must be a positive number.');
+  }
+  if (!Number.isFinite(machine.rapidA) || machine.rapidA <= 0) {
+    add('error', 'machine', 'Rotary rapid speed must be a positive number.');
+  }
+  if (!Number.isFinite(machine.rapidZ) || machine.rapidZ <= 0) {
+    add('error', 'machine', 'Z rapid speed must be a positive number.');
+  }
+
   // Head height cross-checks (#22)
   const { head } = machine;
+  if (!Number.isFinite(head.plungeFeed) || head.plungeFeed <= 0) {
+    add('error', 'head', 'Pierce to cut speed (plunge feed) must be a positive number.');
+  }
+  if (head.touchOff && (!Number.isFinite(head.probeFeed) || head.probeFeed <= 0)) {
+    add('error', 'head', 'Touch-off speed (probe feed) must be a positive number.');
+  }
+  if (head.touchOff && (!Number.isFinite(head.probeDistance) || head.probeDistance <= 0)) {
+    add('error', 'head', 'Search distance (probe distance) must be a positive number.');
+  }
   if (head.pierceHeight < head.cutHeight) {
     add('error', 'head', `Pierce height (${len(head.pierceHeight)}) must be at least cut height (${len(head.cutHeight)}).`);
   }
@@ -57,8 +131,22 @@ export function runChecks({ job, machine, process, profile, ends, cuts, steps },
 
   const { tube } = job;
   const reach = tube.length + 2 * machine.leadIn;
-  if (reach > machine.travelX) {
+  if (Number.isFinite(machine.travelX) && reach > machine.travelX) {
     add('error', 'tube', `The part needs ${len(reach)} of travel and the machine has ${len(machine.travelX)}.`);
+  }
+  let xMin = Infinity;
+  let xMax = -Infinity;
+  for (const cut of cuts) {
+    if (cut.error || !cut.positions) continue;
+    for (const p of cut.positions) {
+      if (Number.isFinite(p.x)) {
+        if (p.x < xMin) xMin = p.x;
+        if (p.x > xMax) xMax = p.x;
+      }
+    }
+  }
+  if (xMin <= xMax && Number.isFinite(machine.travelX) && xMax - xMin > machine.travelX) {
+    add('error', 'tube', `Cut path X span (${len(xMax - xMin)}) exceeds machine X travel (${len(machine.travelX)}).`);
   }
   if (ends.left.depth.max + ends.right.depth.max > tube.length) {
     add('error', 'tube', 'The two end cuts cross each other. Make the tube longer.');

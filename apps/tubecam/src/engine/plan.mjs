@@ -3,7 +3,7 @@
 import { createProfile, validateTube } from './profile.mjs';
 import { buildCuts } from './toolpath.mjs';
 import { buildSteps } from './program.mjs';
-import { writeGcode } from './gcode.mjs';
+import { writeGcode, emitSafeGcode } from './gcode.mjs';
 import { runChecks } from './checks.mjs';
 import { MATERIALS, resolveProcess } from './materials.mjs';
 
@@ -33,4 +33,5 @@ export function createPlan(job, machine, formatLength = v => `${v} mm`) {
   };
 }
 
-export const programFor = plan => writeGcode(plan);
+export const programFor = (plan, options) => writeGcode(plan, options);
+export { emitSafeGcode };

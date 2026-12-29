@@ -2,6 +2,7 @@
 
 import { useId, useState } from 'preact/hooks';
 import { CONTROLLERS } from '../engine/gcode.mjs';
+import { STARFIRE_MODELS, defaultMachine } from '../engine/defaults.mjs';
 import { bare } from '../state/format.mjs';
 import { isInstalled, readSecret, writeSecret } from '../state/host.mjs';
 import { Choice, Notice, NumberField, Segmented, Select, Switch } from './controls.mjs';
@@ -16,11 +17,31 @@ function Machine() {
   const field = (key, label, min, max, more) => html`<${NumberField} label=${label} value=${machine[key] ?? 0} min=${min} max=${max} onChange=${v => set({ [key]: v })} ...${more} />`;
   const post = CONTROLLERS[machine.controller];
   const word = machine.rotaryWord;
+  const sf = { ...defaultMachine().starfire, ...machine.starfire };
+  const setSf = patch => set({ starfire: { ...sf, ...patch } });
   return html`
-    <${Select} label="Controller" value=${machine.controller} onChange=${controller => set({ controller, rotaryWord: CONTROLLERS[controller].rotary })}
+    <${Select} label="Controller" value=${machine.controller} onChange=${controller => set({
+      controller,
+      rotaryWord: CONTROLLERS[controller].rotary,
+      ...(controller === 'starfire' ? { starfire: { ...defaultMachine().starfire, ...machine.starfire } } : {}),
+    })}
       options=${Object.entries(CONTROLLERS).map(([value, c]) => ({ value, label: c.name }))} />
     ${machine.controller === 'mach' && html`<${Choice} label="Dwell units (G4 P)" value=${machine.dwellUnits ?? 's'} onChange=${dwellUnits => set({ dwellUnits })}
       options=${[{ value: 's', label: 'Seconds' }, { value: 'ms', label: 'Milliseconds' }]} />`}
+    ${machine.controller === 'starfire' && html`
+      <h3>Starfire (SF-2100 / EIA)</h3>
+      <${Select} label="Controller model" value=${sf.model} onChange=${model => setSf({ model })}
+        options=${STARFIRE_MODELS.map(v => ({ value: v, label: v }))} />
+      <${Choice} label="Feed mode" value=${sf.feedMode} onChange=${feedMode => setSf({ feedMode })}
+        options=${[{ value: 'G94', label: 'G94 (units/min)' }, { value: 'G93', label: 'G93 (inverse time)' }]} />
+      <${Choice} label="Pierce dwell" value=${sf.dwellMode} onChange=${dwellMode => setSf({ dwellMode })}
+        options=${[{ value: 'G04P', label: 'G04 P' }, { value: 'G04X', label: 'G04 X' }, { value: 'internal', label: 'Internal (M07)' }]} />
+      <${Choice} label="Program end" value=${sf.endCode} onChange=${endCode => setSf({ endCode })}
+        options=${[{ value: 'M30', label: 'M30 (rewind)' }, { value: 'M02', label: 'M02 (end)' }]} />
+      <div class="rows">
+        <${Switch} label="Block numbers" note="Prefixes executable lines with N10, N20..." checked=${Boolean(sf.lineNumbers)} onChange=${lineNumbers => setSf({ lineNumbers })} />
+        <${Switch} label="Cancel kerf compensation" note="Emits G40 in modal setup (software kerf is already applied)" checked=${sf.kerfCancel !== false} onChange=${kerfCancel => setSf({ kerfCancel })} />
+      </div>`}
     <${Choice} label="Chuck is on the" value=${machine.chuck} onChange=${chuck => set({ chuck })} options=${[{ value: 'left', label: 'Left' }, { value: 'right', label: 'Right' }]} />
     <div class="rows">
       ${field('chuckKeepOut', 'Chuck keep-out', 0, 500, { note: 'No cuts within this distance of the chuck end', step: 5 })}

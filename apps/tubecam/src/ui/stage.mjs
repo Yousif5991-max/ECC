@@ -65,9 +65,18 @@ export function Stage({ player }) {
   const latest = useRef(state);
   const drag = useRef(null);
   const [failed, setFailed] = useState(false);
+  const [contextLost, setContextLost] = useState(false);
   latest.current = state;
   const open = tab === 'cuts' ? editing : null;
   const marked = useMemo(() => (open ? [open] : proposed), [open, proposed]);
+
+  useEffect(() => {
+    const { bootNotice } = latest.current;
+    if (bootNotice) {
+      store.set({ bootNotice: null });
+      store.toast(bootNotice);
+    }
+  }, []);
 
   useEffect(() => {
     const onDrag = event => {
@@ -84,8 +93,15 @@ export function Stage({ player }) {
       else if (on === 'cuts') store.set({ editing: null });
     };
     const onFrame = v => render(html`<g>${stageNotes(v, latest.current)}</g>`, overlay.current);
+    const onContextLost = () => {
+      player.pause();
+      setContextLost(true);
+    };
+    const onContextRestored = () => {
+      setContextLost(false);
+    };
     try {
-      view.current = new TubeView(canvas.current, { onPick, onDrag, onFrame });
+      view.current = new TubeView(canvas.current, { onPick, onDrag, onFrame, onContextLost, onContextRestored });
     } catch {
       setFailed(true);
       return undefined;
@@ -123,6 +139,7 @@ export function Stage({ player }) {
     <canvas ref=${canvas} role="img" aria-label=${`3D view of ${state.job.name}. Every cut is also listed under Cuts.`} />
     <svg class="notes" ref=${overlay} aria-hidden="true" />
     ${failed && html`<p class="stage-message">This device could not start 3D graphics. Everything else still works.</p>`}
+    ${!failed && contextLost && html`<p class="stage-message" role="status">3D graphics were paused by the device. Restoring the view\u2026</p>`}
     <${Bar} state=${state} store=${store} />
     <div class="stage-tools">
       <${Segmented} label="View" value=${flat ? 'flat' : 'tube'} onChange=${v => store.set({ flat: v === 'flat' })}

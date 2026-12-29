@@ -1,5 +1,24 @@
 /** Starting job and machine. Lengths in mm, angles in degrees, rates per minute. */
 
+export const STARFIRE_MODELS = ['SF-2100C', 'SF-2100S', 'SF-2200S', 'SF-2300S'];
+export const STARFIRE_FEED_MODES = ['G94', 'G93'];
+export const STARFIRE_DWELL_MODES = ['G04P', 'G04X', 'internal'];
+export const STARFIRE_END_CODES = ['M30', 'M02'];
+
+export const CONTROLLERS = {
+  grbl: { name: 'GRBL 1.1', extension: 'nc', rotary: 'Y', allowedRotaries: ['Y'], probe: 'G38.2', on: 'M3 S1000', off: 'M5', dwell: true, setup: [] },
+  grblhal: { name: 'grblHAL / FluidNC', extension: 'nc', rotary: 'A', allowedRotaries: ['A', 'B', 'C', 'Y'], probe: 'G38.2', on: 'M3 S1000', off: 'M5', dwell: true, setup: [] },
+  linuxcnc: {
+    name: 'LinuxCNC (QtPlasmaC)', extension: 'ngc', rotary: 'A', allowedRotaries: ['A', 'B', 'C'], probe: 'G38.2', on: 'M3 $0 S1', off: 'M5 $0',
+    dwell: false, setup: ['#<tube_cut>=1'],
+  },
+  mach: { name: 'Mach3 / Mach4', extension: 'tap', rotary: 'A', allowedRotaries: ['A', 'B', 'C', 'Y'], probe: 'G31', on: 'M3', off: 'M5', dwell: true, setup: [] },
+  starfire: {
+    name: 'Starfire (SF-2100 / EIA)', extension: 'cnc', rotary: 'A', allowedRotaries: ['A', 'Y', 'B', 'C'], probe: 'G38.2', on: 'M07', off: 'M08',
+    dwell: true, setup: [],
+  },
+};
+
 let serial = 0;
 export const newId = () => `c${Date.now().toString(36)}${(serial++).toString(36)}`;
 
@@ -70,6 +89,14 @@ export function defaultMachine() {
     leadIn: 5,
     overcut: 4,
     leadOut: 0,
+    starfire: {
+      model: 'SF-2100C',
+      feedMode: 'G94',
+      dwellMode: 'G04P',
+      lineNumbers: false,
+      endCode: 'M30',
+      kerfCancel: true,
+    },
     head: {
       touchOff: true,
       followHeight: true,

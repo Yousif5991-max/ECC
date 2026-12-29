@@ -74,76 +74,86 @@ function heat(distance, out) {
 }
 
 export class TubeView {
-  constructor(canvas, { onPick, onDrag, onFrame } = {}) {
+  constructor(canvas, { onPick, onDrag, onFrame, onContextLost, onContextRestored } = {}) {
     this.canvas = canvas;
-    this.handlers = { onPick, onDrag, onFrame };
-    this.renderer = new WebGLRenderer({ canvas, alpha: true, antialias: true, powerPreference: 'high-performance' });
-    this.renderer.toneMapping = NeutralToneMapping;
-    this.renderer.toneMappingExposure = 1.02;
-    this.renderer.setClearColor(0, 0);
-
-    this.scene = new Scene();
-    this.scene.environment = studioLight(this.renderer);
-    const sun = new DirectionalLight(0xffffff, 0.9);
-    sun.position.set(80, 260, 200);
-    this.scene.add(sun);
-    this.camera = new PerspectiveCamera(26, 1, 1, 20000);
-
-    const { material, uniforms } = outerMaterial();
-    this.materials = { outer: material, inner: innerMaterial(), cut: cutMaterial() };
-    this.uniforms = uniforms;
-
-    this.rotor = new Group();
-    this.scene.add(this.rotor);
-    this.part = this.#tubeGroup();
-    this.remnant = this.#tubeGroup();
-    this.pick = new SurfaceMesh(new MeshBasicMaterial());
-    this.pick.visible = false;
-    this.edges = new SurfaceLines({ color: INK, width: 1.5, lift: 0.12 });
-    this.chosen = new SurfaceLines({ color: 0xffffff, width: 3, lift: 0.3 });
-    this.paths = new SurfaceLines({ color: ARC, width: 2.4, lift: 0.4 });
-    this.pierces = new Points(new BufferGeometry(), new PointsMaterial({
-      color: ARC, size: 7, sizeAttenuation: false, map: discTexture(), alphaTest: 0.5, transparent: true,
-    }));
-    this.pierces.frustumCulled = false;
-    this.rotor.add(this.part.group, this.remnant.group, this.pick, this.edges, this.chosen, this.paths, this.pierces);
-
+    this.handlers = { onPick, onDrag, onFrame, onContextLost, onContextRestored };
+    this.disposed = false;
+    this.contextLost = false;
+    this.queued = 0;
     this.simLines = [];
     this.falling = [];
-    this.torch = createTorch();
-    this.torch.visible = false;
-    this.scene.add(this.torch);
-    this.chuck = this.#buildChuck();
-    this.rotor.add(this.chuck);
-    this.mate = new Mesh(new CylinderGeometry(1, 1, 1, 72, 1, true), new MeshStandardMaterial({
-      color: 0x5f7069, metalness: 0.1, roughness: 0.8, transparent: true, opacity: 0.2, depthWrite: false,
-    }));
-    this.mate.visible = false;
-    this.scene.add(this.mate);
-    this.shadow = new Mesh(new PlaneGeometry(1, 1), new MeshBasicMaterial({ map: shadowTexture(), transparent: true, depthWrite: false }));
-    this.shadow.rotation.x = -Math.PI / 2;
-    this.scene.add(this.shadow);
 
-    this.look = { mode: 'part', marked: [], editing: null, flat: false };
-    this.unroll = 0;
-    this.time = 0;
-    this.done = null;
-    this.tween = null;
-    this.queued = 0;
+    try {
+      this.renderer = new WebGLRenderer({ canvas, alpha: true, antialias: true, powerPreference: 'high-performance' });
+      this.renderer.toneMapping = NeutralToneMapping;
+      this.renderer.toneMappingExposure = 1.02;
+      this.renderer.setClearColor(0, 0);
 
-    // Registered before the orbit controls so a drag on a cut can claim the touch.
-    this.pointer = null;
-    this.raycaster = new Raycaster();
-    canvas.addEventListener('pointerdown', this.#down);
-    canvas.addEventListener('pointermove', this.#move);
-    canvas.addEventListener('pointerup', this.#up);
-    canvas.addEventListener('pointercancel', this.#up);
-    this.controls = new OrbitControls(this.camera, canvas);
-    this.controls.enableDamping = true;
-    this.controls.dampingFactor = 0.12;
-    this.controls.zoomSpeed = 0.9;
-    this.controls.addEventListener('change', this.#invalidate);
-    this.controls.addEventListener('start', () => { this.tween = null; });
+      this.scene = new Scene();
+      this.scene.environment = studioLight(this.renderer);
+      const sun = new DirectionalLight(0xffffff, 0.9);
+      sun.position.set(80, 260, 200);
+      this.scene.add(sun);
+      this.camera = new PerspectiveCamera(26, 1, 1, 20000);
+
+      const { material, uniforms } = outerMaterial();
+      this.materials = { outer: material, inner: innerMaterial(), cut: cutMaterial() };
+      this.uniforms = uniforms;
+
+      this.rotor = new Group();
+      this.scene.add(this.rotor);
+      this.part = this.#tubeGroup();
+      this.remnant = this.#tubeGroup();
+      this.pick = new SurfaceMesh(new MeshBasicMaterial());
+      this.pick.visible = false;
+      this.edges = new SurfaceLines({ color: INK, width: 1.5, lift: 0.12 });
+      this.chosen = new SurfaceLines({ color: 0xffffff, width: 3, lift: 0.3 });
+      this.paths = new SurfaceLines({ color: ARC, width: 2.4, lift: 0.4 });
+      this.pierces = new Points(new BufferGeometry(), new PointsMaterial({
+        color: ARC, size: 7, sizeAttenuation: false, map: discTexture(), alphaTest: 0.5, transparent: true,
+      }));
+      this.pierces.frustumCulled = false;
+      this.rotor.add(this.part.group, this.remnant.group, this.pick, this.edges, this.chosen, this.paths, this.pierces);
+
+      this.torch = createTorch();
+      this.torch.visible = false;
+      this.scene.add(this.torch);
+      this.chuck = this.#buildChuck();
+      this.rotor.add(this.chuck);
+      this.mate = new Mesh(new CylinderGeometry(1, 1, 1, 72, 1, true), new MeshStandardMaterial({
+        color: 0x5f7069, metalness: 0.1, roughness: 0.8, transparent: true, opacity: 0.2, depthWrite: false,
+      }));
+      this.mate.visible = false;
+      this.scene.add(this.mate);
+      this.shadow = new Mesh(new PlaneGeometry(1, 1), new MeshBasicMaterial({ map: shadowTexture(), transparent: true, depthWrite: false }));
+      this.shadow.rotation.x = -Math.PI / 2;
+      this.scene.add(this.shadow);
+
+      this.look = { mode: 'part', marked: [], editing: null, flat: false };
+      this.unroll = 0;
+      this.time = 0;
+      this.done = null;
+      this.tween = null;
+
+      // Registered before the orbit controls so a drag on a cut can claim the touch.
+      this.pointer = null;
+      this.raycaster = new Raycaster();
+      canvas.addEventListener('pointerdown', this.#down);
+      canvas.addEventListener('pointermove', this.#move);
+      canvas.addEventListener('pointerup', this.#up);
+      canvas.addEventListener('pointercancel', this.#up);
+      canvas.addEventListener('webglcontextlost', this.#contextLost);
+      canvas.addEventListener('webglcontextrestored', this.#contextRestored);
+      this.controls = new OrbitControls(this.camera, canvas);
+      this.controls.enableDamping = true;
+      this.controls.dampingFactor = 0.12;
+      this.controls.zoomSpeed = 0.9;
+      this.controls.addEventListener('change', this.#invalidate);
+      this.controls.addEventListener('start', () => { this.tween = null; });
+    } catch (err) {
+      this.dispose();
+      throw err;
+    }
   }
 
   #tubeGroup() {
@@ -187,6 +197,7 @@ export class TubeView {
   }
 
   setPlan(plan, { refit = false } = {}) {
+    if (this.disposed) return;
     const first = !this.plan;
     const resized = first || plan.profile.perimeter !== this.plan.profile.perimeter
       || plan.job.tube.length !== this.plan.job.tube.length;
@@ -197,9 +208,14 @@ export class TubeView {
     applyFinish(plan.job.tube.material, this.materials.outer, this.uniforms, this.materials.inner);
 
     const openings = plan.cuts.filter(c => c.kind === 'opening' && !c.error);
-    this.pick.setData(buildTubeMesh(plan.profile, plan.ends.left.at, plan.ends.right.at).outer);
+    if (openings.length === 0) {
+      this.finished = buildTubeMesh(plan.profile, plan.ends.left.at, plan.ends.right.at);
+      this.pick.setData(this.finished.outer);
+    } else {
+      this.pick.setData(buildTubeMesh(plan.profile, plan.ends.left.at, plan.ends.right.at).outer);
+      this.finished = buildTubeMesh(plan.profile, plan.ends.left.at, plan.ends.right.at, openings.map(c => c.contour));
+    }
     this.pick.place(this.table, this.middle);
-    this.finished = buildTubeMesh(plan.profile, plan.ends.left.at, plan.ends.right.at, openings.map(c => c.contour));
 
     const good = plan.cuts.filter(c => !c.error);
     this.paths.setSegments(good.flatMap(c => toSegments(plan.profile, c.path)));
@@ -447,9 +463,9 @@ export class TubeView {
   }
 
   #clearFalling() {
-    for (const { holder, piece } of this.falling) {
-      this.scene.remove(holder);
-      for (const key of ['outer', 'inner', 'walls']) piece[key].geometry.dispose();
+    for (const { holder, piece } of this.falling ?? []) {
+      this.scene?.remove?.(holder);
+      for (const key of ['outer', 'inner', 'walls']) piece?.[key]?.geometry?.dispose?.();
     }
     this.falling = [];
   }
@@ -654,6 +670,7 @@ export class TubeView {
   }
 
   resize(inset = this.inset) {
+    if (this.disposed) return;
     const { clientWidth, clientHeight } = this.canvas.parentElement;
     if (!clientWidth || !clientHeight) return;
     const first = !this.width;
@@ -757,12 +774,46 @@ export class TubeView {
     this.handlers.onPick?.(hit ? this.#cutAt(hit)?.source ?? null : null);
   };
 
+  #contextLost = event => {
+    event?.preventDefault?.();
+    this.contextLost = true;
+    if (this.queued) {
+      cancelAnimationFrame(this.queued);
+      this.queued = 0;
+    }
+    this.handlers.onContextLost?.();
+  };
+
+  #contextRestored = () => {
+    if (this.disposed) return;
+    this.contextLost = false;
+    this.scene?.environment?.dispose?.();
+    if (this.scene && this.renderer) {
+      this.scene.environment = studioLight(this.renderer);
+    }
+    for (const mat of Object.values(this.materials ?? {})) {
+      if (mat) mat.needsUpdate = true;
+    }
+    if (this.pierces?.material?.map) this.pierces.material.map.needsUpdate = true;
+    if (this.shadow?.material?.map) this.shadow.material.map.needsUpdate = true;
+    this.torch?.traverse?.(obj => {
+      if (obj.material?.map) obj.material.map.needsUpdate = true;
+    });
+    const p = this.plan;
+    this.plan = null;
+    if (p) this.setPlan(p);
+    this.handlers.onContextRestored?.();
+    this.#invalidate();
+  };
+
   #invalidate = () => {
+    if (this.disposed || this.contextLost) return;
     if (!this.queued) this.queued = requestAnimationFrame(this.#tick);
   };
 
   #tick = now => {
     this.queued = 0;
+    if (this.disposed || this.contextLost || !this.width || !this.plan) return;
     if (this.tween) {
       const t = Math.min(1, (now - this.tween.start) / this.tween.length);
       this.#pose(this.tween.from, this.tween.to, ease(Math.max(0, t)));
@@ -776,14 +827,61 @@ export class TubeView {
   };
 
   #render() {
-    if (!this.width || !this.plan) return;
+    if (this.disposed || this.contextLost || !this.width || !this.plan) return;
     this.renderer.render(this.scene, this.camera);
     this.handlers.onFrame?.(this);
   }
 
   dispose() {
-    cancelAnimationFrame(this.queued);
-    this.controls.dispose();
-    this.renderer.dispose();
+    if (this.disposed) return;
+    this.disposed = true;
+    if (this.queued) {
+      cancelAnimationFrame(this.queued);
+      this.queued = 0;
+    }
+    this.canvas?.removeEventListener?.('pointerdown', this.#down);
+    this.canvas?.removeEventListener?.('pointermove', this.#move);
+    this.canvas?.removeEventListener?.('pointerup', this.#up);
+    this.canvas?.removeEventListener?.('pointercancel', this.#up);
+    this.canvas?.removeEventListener?.('webglcontextlost', this.#contextLost);
+    this.canvas?.removeEventListener?.('webglcontextrestored', this.#contextRestored);
+    this.controls?.dispose?.();
+    if (this.scene?.environment) {
+      this.scene.environment.dispose?.();
+      this.scene.environment = null;
+    }
+    for (const mat of Object.values(this.materials ?? {})) mat?.dispose?.();
+    for (const group of [this.part, this.remnant]) {
+      for (const key of ['outer', 'inner', 'walls']) group?.[key]?.geometry?.dispose?.();
+    }
+    this.pick?.geometry?.dispose?.();
+    this.pick?.material?.dispose?.();
+    this.edges?.dispose?.();
+    this.chosen?.dispose?.();
+    this.paths?.dispose?.();
+    this.pierces?.geometry?.dispose?.();
+    this.pierces?.material?.map?.dispose?.();
+    this.pierces?.material?.dispose?.();
+    this.torch?.traverse?.(obj => {
+      obj.geometry?.dispose?.();
+      obj.material?.map?.dispose?.();
+      obj.material?.dispose?.();
+    });
+    this.chuck?.traverse?.(obj => {
+      obj.geometry?.dispose?.();
+      obj.material?.dispose?.();
+    });
+    this.mate?.geometry?.dispose?.();
+    this.mate?.material?.dispose?.();
+    this.shadow?.geometry?.dispose?.();
+    this.shadow?.material?.map?.dispose?.();
+    this.shadow?.material?.dispose?.();
+    for (const line of this.simLines ?? []) {
+      this.rotor?.remove?.(line);
+      line?.dispose?.();
+    }
+    this.simLines = [];
+    this.#clearFalling();
+    this.renderer?.dispose?.();
   }
 }

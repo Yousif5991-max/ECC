@@ -2,7 +2,9 @@
 
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { CONTROLLERS } from '../engine/gcode.mjs';
-import { programFor } from '../engine/plan.mjs';
+import { defaultMachine } from '../engine/defaults.mjs';
+import { emitSafeGcode, programFor } from '../engine/plan.mjs';
+import { GcodeSafetyError } from '../engine/safety.mjs';
 import { clock, length, plural } from '../state/format.mjs';
 import { copyText, isInstalled, saveFile } from '../state/host.mjs';
 import { Notice, Select } from './controls.mjs';
@@ -43,23 +45,53 @@ function Code({ lines, target }) {
   </div>`;
 }
 
-export const fileName = (job, extension) => `${job.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'part'}.${extension}`;
+export const fileName = (job, extension) => {
+  const raw = typeof job?.name === 'string' ? job.name : '';
+  const stem = raw.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'part';
+  const ext = typeof extension === 'string' && extension.trim() ? extension.trim() : 'nc';
+  return `${stem}.${ext}`;
+};
 
 export function GcodePanel() {
   const [{ plan, machine, codeAt }, store] = useStore();
-  const { lines, extension } = useMemo(() => programFor(plan), [plan]);
-  const text = () => `${lines.map(l => l.text).join('\n')}\n`;
-  const errors = plan.checks.filter(c => c.level === 'error');
-  const blocked = errors.length > 0 || plan.stats.pierces === 0;
+  const { lines, extension, validation } = useMemo(() => programFor(plan), [plan]);
+  const checkErrors = plan.checks.filter(c => c.level === 'error');
+  const checkTexts = new Set(plan.checks.map(c => c.text));
+  const safetyErrors = (validation?.errors ?? []).filter(e => !checkTexts.has(e.text));
+  const safetyWarnings = (validation?.warnings ?? []).filter(w => !checkTexts.has(w.text));
+  const errorCount = checkErrors.length + safetyErrors.length;
+  const blocked = errorCount > 0 || !validation?.ok || plan.stats.pierces === 0;
   const name = fileName(plan.job, extension);
   const target = codeAt ? lines.findIndex(l => l.op >= 0 && plan.cuts[l.op].source === codeAt) : -1;
+  const openSource = source => (source === 'machine' || source === 'head'
+    ? store.set({ dialog: source })
+    : source === 'tube'
+      ? store.go('tube')
+      : store.openCut(source));
 
+  const safeText = () => {
+    try {
+      return emitSafeGcode(plan).text;
+    } catch (err) {
+      const msg = err instanceof GcodeSafetyError
+        ? err.errors[0]?.text || err.message
+        : 'G-code failed safety validation.';
+      store.toast(msg);
+      return null;
+    }
+  };
   const save = async () => {
-    const result = await saveFile(name, text());
+    const code = safeText();
+    if (!code) return;
+    const result = await saveFile(name, code);
     const trouble = isInstalled ? 'The file could not be saved.' : 'This preview can\u2019t save files.';
     store.toast(result === 'saved' ? `Saved ${name}` : `${trouble} Use Copy instead.`);
   };
-  const copy = async () => store.toast(await copyText(text()) ? 'G-code copied' : 'Copying is blocked here.');
+  const copy = async () => {
+    const code = safeText();
+    if (!code) return;
+    store.toast(await copyText(code) ? 'G-code copied' : 'Copying is blocked here.');
+  };
 
   return html`<div class="panel gcode">
     <dl class="stats">
@@ -69,13 +101,21 @@ export function GcodePanel() {
       <div><dt>Lines</dt><dd>${lines.length}</dd></div>
     </dl>
     ${plan.checks.map(c => html`<${Notice} key=${c.source + c.text} level=${c.level}
-      onClick=${() => (c.source === 'machine' || c.source === 'head' ? store.set({ dialog: c.source }) : c.source === 'tube' ? store.go('tube') : store.openCut(c.source))}>${c.text}</${Notice}>`)}
+      onClick=${() => openSource(c.source)}>${c.text}</${Notice}>`)}
+    ${safetyErrors.map(e => html`<${Notice} key=${`safety-${e.code}-${e.text}`} level="error"
+      onClick=${() => openSource(e.source)}>${e.text}</${Notice}>`)}
+    ${safetyWarnings.map(w => html`<${Notice} key=${`safety-w-${w.code}-${w.text}`} level="warn"
+      onClick=${() => openSource(w.source)}>${w.text}</${Notice}>`)}
     ${plan.stats.pierces === 0 && html`<${Notice} level="info">There is nothing to cut yet. Give an end a cut, or add an opening.</${Notice}>`}
     <${Code} lines=${lines} target=${target} />
     <${Select} inline label="Controller" value=${machine.controller}
-      onChange=${controller => store.editMachine({ controller, rotaryWord: CONTROLLERS[controller].rotary })}
+      onChange=${controller => store.editMachine({
+        controller,
+        rotaryWord: CONTROLLERS[controller].rotary,
+        ...(controller === 'starfire' ? { starfire: { ...defaultMachine().starfire, ...machine.starfire } } : {}),
+      })}
       options=${Object.entries(CONTROLLERS).map(([value, c]) => ({ value, label: c.name }))} />
-    ${errors.length > 0 && html`<p class="hint">Fix ${plural(errors.length, 'problem')} before sending this to the machine.</p>`}
+    ${errorCount > 0 && html`<p class="hint">Fix ${plural(errorCount, 'problem')} before sending this to the machine.</p>`}
     <div class="actions">
       <button type="button" class="button" disabled=${blocked} onClick=${copy}><${Icon} name="copy" />Copy</button>
       <button type="button" class="button primary" disabled=${blocked} onClick=${save}><${Icon} name="save" />Save file</button>

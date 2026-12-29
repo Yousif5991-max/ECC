@@ -1,22 +1,19 @@
 /**
  * Prints the program for a controller.
  *
- * Cutting moves use G93 inverse-time feed: F is feed / distance, so the torch
- * keeps the same speed over the metal whether X, the rotary or both are moving.
- * G93 needs an F word on every G1.
+ * GRBL/grblHAL/LinuxCNC/Mach cutting moves use G93 inverse-time feed: F is
+ * feed / distance, so the torch keeps the same speed over the metal whether X,
+ * the rotary or both are moving.
+ * Starfire (SF-2100 / EIA) defaults to G94 units/min with surface-speed
+ * compensation and supports G93 inverse-time as a configurable option.
  */
 
-const RAD = Math.PI / 180;
+import { CONTROLLERS } from './defaults.mjs';
+import { GcodeSafetyError, validateBeforeEmit } from './safety.mjs';
 
-export const CONTROLLERS = {
-  grbl: { name: 'GRBL 1.1', extension: 'nc', rotary: 'Y', allowedRotaries: ['Y'], probe: 'G38.2', on: 'M3 S1000', off: 'M5', dwell: true, setup: [] },
-  grblhal: { name: 'grblHAL / FluidNC', extension: 'nc', rotary: 'A', allowedRotaries: ['A', 'B', 'C', 'Y'], probe: 'G38.2', on: 'M3 S1000', off: 'M5', dwell: true, setup: [] },
-  linuxcnc: {
-    name: 'LinuxCNC (QtPlasmaC)', extension: 'ngc', rotary: 'A', allowedRotaries: ['A', 'B', 'C'], probe: 'G38.2', on: 'M3 $0 S1', off: 'M5 $0',
-    dwell: false, setup: ['#<tube_cut>=1'],
-  },
-  mach: { name: 'Mach3 / Mach4', extension: 'tap', rotary: 'A', allowedRotaries: ['A', 'B', 'C', 'Y'], probe: 'G31', on: 'M3', off: 'M5', dwell: true, setup: [] },
-};
+export { CONTROLLERS };
+
+const RAD = Math.PI / 180;
 
 const TYPE_NAMES = {
   straight: 'straight', miter: 'miter', saddle: 'saddle',
@@ -62,15 +59,17 @@ function formatDwell(controller, delay, dwellUnits = 's') {
 /** What the operator should know before starting, at the top of the file. */
 function notes(job, machine, process, cuts) {
   const word = machine.rotaryWord;
+  const post = Object.hasOwn(CONTROLLERS, machine.controller) ? CONTROLLERS[machine.controller] : null;
+  const name = typeof job?.name === 'string' && job.name.trim() ? job.name : 'part';
   const out = [
-    `TubeCAM - ${job.name}`,
+    `TubeCAM - ${name}`,
     `Tube ${sizeText(job.tube)} mm, part length ${job.tube.length} mm`,
     `X0 is the left tip of the part. ${word}0 is the top of the tube. Set work zeros in G54.`,
     machine.head.touchOff
       ? 'Z is set by touch-off at every pierce. Park the head clear of the tube.'
       : 'Set Z0 on the top of the tube before starting.',
   ];
-  if (!CONTROLLERS[machine.controller].dwell) out.push(`Set PIERCE_DELAY to ${process.pierceDelay} s in the QtPlasmaC material.`);
+  if (post && !post.dwell) out.push(`Set PIERCE_DELAY to ${process.pierceDelay} s in the QtPlasmaC material.`);
   let extraLeft = 0;
   let extraRight = 0;
   for (const cut of cuts) {
@@ -89,9 +88,29 @@ function notes(job, machine, process, cuts) {
   return out;
 }
 
-export function writeGcode({ job, machine, process, profile, cuts, steps }) {
-  const post = CONTROLLERS[machine.controller];
+export function writeGcode(plan, { strict = false } = {}) {
+  const { job, machine, process, profile, cuts, steps } = plan;
+  const post = machine?.controller && Object.hasOwn(CONTROLLERS, machine.controller) ? CONTROLLERS[machine.controller] : null;
+  if (!post) {
+    const program = { lines: [], extension: 'nc' };
+    const validation = validateBeforeEmit(plan, program, { strict });
+    if (strict) throw new GcodeSafetyError(validation.errors);
+    return { ...program, validation };
+  }
+  const isStarfire = machine.controller === 'starfire';
+  const sf = isStarfire
+    ? {
+        model: 'SF-2100C',
+        feedMode: 'G94',
+        dwellMode: 'G04P',
+        lineNumbers: false,
+        endCode: 'M30',
+        kerfCancel: true,
+        ...machine.starfire,
+      }
+    : null;
   const { inch, fixed, len, rate, rotary } = formats(machine, profile);
+  const scale = inch ? 1 / 25.4 : 1;
   const word = machine.rotaryWord;
   const torchOn = machine.torchOn?.trim() || post.on;
   const torchOff = machine.torchOff?.trim() || post.off;
@@ -104,22 +123,35 @@ export function writeGcode({ job, machine, process, profile, cuts, steps }) {
   });
 
   for (const text of notes(job, machine, process, cuts)) add(comment(text));
+  if (isStarfire && sf.dwellMode === 'internal' && process.pierceDelay > 0) {
+    add(comment(`Starfire ${sf.model}: internal M07 pierce timer (${process.pierceDelay} s).`));
+  }
   for (const text of post.setup) add(text);
   // Emit units before path-blending tolerance so G64 P matches G20/G21.
-  add(`${inch ? 'G20' : 'G21'} G90 G94`);
-  add('G54');
-  if (machine.controller === 'linuxcnc') add(inch ? 'G64 P0.002' : 'G64 P0.05');
-  else if (machine.controller === 'mach') add('G64');
+  if (isStarfire) {
+    add(`${inch ? 'G20' : 'G21'} G90${sf.kerfCancel !== false ? ' G40' : ''} G94`);
+    add('G54');
+  } else {
+    add(`${inch ? 'G20' : 'G21'} G90 G94`);
+    add('G54');
+    if (machine.controller === 'linuxcnc') add(inch ? 'G64 P0.002' : 'G64 P0.05');
+    else if (machine.controller === 'mach') add('G64');
+  }
 
   const last = {};
-  const axes = pos => {
+  const emitAxes = pos => {
     const out = [];
+    const emitted = new Set();
     for (const [key, text] of pos) {
-      if (last[key] !== text) out.push(`${key}${text}`);
-      last[key] = text;
+      if (last[key] !== text) {
+        out.push(`${key}${text}`);
+        last[key] = text;
+        emitted.add(key);
+      }
     }
-    return out.join(' ');
+    return { move: out.join(' '), emitted };
   };
+  const axes = pos => emitAxes(pos).move;
 
   const { head } = machine;
   // Ensure torch is off and Z is retracted safely before any rapid X/rotary move.
@@ -139,7 +171,7 @@ export function writeGcode({ job, machine, process, profile, cuts, steps }) {
     const cut = cuts[step.op];
     // Without touch-off, heights are referred to the top of the tube.
     const base = head.touchOff ? 0 : step.level - top;
-    const { to } = step;
+    const { from, to } = step;
     const height = len(base + to.h);
     switch (step.type) {
       case 'unwind': {
@@ -170,7 +202,12 @@ export function writeGcode({ job, machine, process, profile, cuts, steps }) {
         break;
       case 'pierce':
         add(torchOn, step);
-        if (post.dwell && process.pierceDelay > 0) {
+        if (isStarfire) {
+          if (sf.dwellMode !== 'internal' && process.pierceDelay > 0) {
+            const pText = formatDwell('starfire', process.pierceDelay, machine.dwellUnits);
+            add(sf.dwellMode === 'G04X' ? `G04 X${pText}` : `G04 P${pText}`, step);
+          }
+        } else if (post.dwell && process.pierceDelay > 0) {
           add(`G4 P${formatDwell(machine.controller, process.pierceDelay, machine.dwellUnits)}`, step);
         }
         break;
@@ -178,22 +215,39 @@ export function writeGcode({ job, machine, process, profile, cuts, steps }) {
         last.Z = height;
         add(`G1 Z${height} F${rate(head.plungeFeed)}`, step);
         if (thcOn) add(thcOn, step);
-        add('G93', step);
+        if (!isStarfire || sf.feedMode === 'G93') add('G93', step);
         break;
       case 'cut': {
-        const move = axes([
+        const { move, emitted } = emitAxes([
           ['X', len(to.x)],
           [word, rotary(to.a)],
           ...(head.followHeight ? [['Z', height]] : []),
         ]);
-        if (move) add(`G1 ${move} F${fixed(process.feed / step.d, 3)}`, step);
+        if (move) {
+          if (!isStarfire || sf.feedMode === 'G93') {
+            add(`G1 ${move} F${fixed(process.feed / step.d, 3)}`, step);
+          } else {
+            const dxOut = emitted.has('X') ? (to.x - from.x) * scale : 0;
+            const dRotOut = emitted.has(word)
+              ? (machine.rotaryUnits === 'mm' ? (to.a - from.a) * RAD * profile.maxRadius * scale : (to.a - from.a))
+              : 0;
+            const dzOut = emitted.has('Z') ? (to.h - from.h) * scale : 0;
+            const dProg = Math.hypot(dxOut, dRotOut, dzOut);
+            let fProg = step.d > 1e-6 && dProg > 1e-6 ? (process.feed * dProg) / step.d : process.feed * scale;
+            if (!emitted.has('X') && !emitted.has(word) && emitted.has('Z')) {
+              fProg = Math.min(fProg, head.plungeFeed * scale);
+            }
+            const fText = fixed(Math.max(fProg, inch ? 0.01 : 0.1), inch ? 2 : 1);
+            add(`G1 ${move} F${fText}`, step);
+          }
+        }
         break;
       }
       case 'retract':
         last.Z = height;
         if (thcOff) add(thcOff, step);
         add(torchOff, step);
-        add('G94', step);
+        if (!isStarfire || sf.feedMode === 'G93') add('G94', step);
         add(`G0 Z${height}`, step);
         break;
       default:
@@ -204,6 +258,32 @@ export function writeGcode({ job, machine, process, profile, cuts, steps }) {
   if (head.touchOff) {
     add(comment('Touch-off used G92 Z only; G92.1 omitted to preserve G54/X/rotary zeros'));
   }
-  add('M30');
-  return { lines, extension: post.extension };
+  add(isStarfire && sf.endCode === 'M02' ? 'M02' : 'M30');
+
+  if (isStarfire && sf.lineNumbers) {
+    let n = 10;
+    for (const line of lines) {
+      if (!line.text.startsWith('(')) {
+        line.text = `N${n} ${line.text}`;
+        n += 10;
+      }
+    }
+  }
+
+  const program = { lines, extension: post.extension };
+  const validation = validateBeforeEmit(plan, program, { strict });
+  if (strict && !validation.ok) {
+    throw new GcodeSafetyError(validation.errors);
+  }
+  return { ...program, validation };
+}
+
+export function emitSafeGcode(plan) {
+  const { lines, extension, validation } = writeGcode(plan, { strict: true });
+  return {
+    lines,
+    text: `${lines.map(l => l.text).join('\n')}\n`,
+    extension,
+    validation,
+  };
 }
