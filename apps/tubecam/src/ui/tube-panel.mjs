@@ -4,6 +4,7 @@ import { useEffect, useRef } from 'preact/hooks';
 import { COMMON_SIZES } from '../engine/defaults.mjs';
 import { processLimit, tubeLimit } from '../engine/limits.mjs';
 import { ASSIST_GASES, LASER_POWERS_KW, MATERIALS } from '../engine/materials.mjs';
+import { estimateCutPhysics } from '../engine/process-physics.mjs';
 import { bare } from '../state/format.mjs';
 import { Choice, Notice, NumberField, Segmented } from './controls.mjs';
 import { html, useStore } from './h.mjs';
@@ -27,6 +28,7 @@ export function TubePanel() {
   const { units } = machine;
   const { process } = plan;
   const kw = process.laserPowerKw ?? machine.laserPowerKw ?? 2;
+  const physics = estimateCutPhysics(plan);
   const field = (key, label, more = {}) => {
     const [min, max] = tubeLimit(tube, key);
     return html`<${NumberField} key=${key} label=${label} value=${tube[key]} min=${min} max=${max} onChange=${v => store.editTube({ [key]: v })} ...${more} />`;
@@ -77,5 +79,12 @@ export function TubePanel() {
       ${setting('gasPressureBar', 'Gas pressure', { kind: 'bar' })}
       ${setting('focusMm', 'Focus position', { kind: 'mmRaw', note: 'Relative to tube surface' })}
     </div>
+    <dl class="derived" style="margin-top:8px">
+      <div><dt>Heat input</dt><dd>${physics.heatInputJmm} J/mm</dd></div>
+      <div><dt>Dross risk</dt><dd>${physics.drossRisk}</dd></div>
+      <div><dt>Pierce risk</dt><dd>${physics.pierceRisk}</dd></div>
+    </dl>
+    <p class="hint">Analytical estimate (${physics.wallEnergyJmm2} J/mm\u00b2 wall energy, not CFD/FEA).</p>
+    ${physics.hints.map(h => html`<${Notice} key=${h} level=${physics.drossRisk === 'high' || physics.pierceRisk === 'high' ? 'warn' : 'info'}>${h}</${Notice}>`)}
   </div>`;
 }

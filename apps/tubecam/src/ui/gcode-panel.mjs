@@ -1,6 +1,7 @@
 /** The finished Starfire 5-axis fiber-laser program: totals, safety checks, code, and safe export. */
 
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { buildFscutManifest } from '../engine/fscut-manifest.mjs';
 import { emitSafeGcode, programFor } from '../engine/plan.mjs';
 import { buildSetupSheet } from '../engine/quality.mjs';
 import { GcodeSafetyError } from '../engine/safety.mjs';
@@ -123,6 +124,14 @@ export function GcodePanel() {
     const result = await saveFile(sheetName, buildSetupSheet(plan, code));
     store.toast(result === 'saved' ? `Saved ${sheetName}` : 'Preview can\u2019t save files.');
   };
+  const saveFscut = async () => {
+    const code = safeText();
+    if (!code) return;
+    const manifestName = fileName(plan.job, 'json').replace(/\.json$/, '-fscut.json');
+    const result = await saveFile(manifestName, buildFscutManifest(plan, code));
+    store.toast(result === 'saved' ? `Saved ${manifestName}` : 'Preview can\u2019t save files.');
+  };
+  const ctrlLabel = machine.controller === 'fscut' ? 'FSCUT / CypCut' : `Starfire ${sf.model}`;
 
   return html`<div class="panel gcode">
     <dl class="stats">
@@ -131,7 +140,7 @@ export function GcodePanel() {
       <div><dt>Pierces</dt><dd>${plan.stats.pierces}</dd></div>
       <div><dt>Lines</dt><dd>${lines.length}</dd></div>
     </dl>
-    <p class="hint"><strong>Starfire ${sf.model}</strong> \u00b7 5-axis ${kw} kW Laser \u00b7 ${p.assistGas ?? 'O2'} ${p.gasPressureBar ?? 0.6} bar \u00b7 ${p.laserPower ?? 100}% \u00b7 ${bevelLabel} \u00b7 ${sf.feedMode} <button type="button" class="link" onClick=${() => store.set({ dialog: 'machine' })}>Configure</button></p>
+    <p class="hint"><strong>${ctrlLabel}</strong> \u00b7 5-axis ${kw} kW Laser \u00b7 ${p.assistGas ?? 'O2'} ${p.gasPressureBar ?? 0.6} bar \u00b7 ${p.laserPower ?? 100}% \u00b7 ${bevelLabel} \u00b7 ${sf.feedMode} <button type="button" class="link" onClick=${() => store.set({ dialog: 'machine' })}>Configure</button></p>
     ${plan.checks.map(c => html`<${Notice} key=${`${c.source}-${c.code || c.text}`} level=${c.level}
       onClick=${() => openSource(c.source)}>${c.text}</${Notice}>`)}
     ${safetyErrors.map(e => html`<${Notice} key=${`safety-${e.code}-${e.source}-${e.text}`} level="error"
@@ -144,7 +153,8 @@ export function GcodePanel() {
     <div class="actions">
       <button type="button" class="button" disabled=${blocked} onClick=${copy}><${Icon} name="copy" />Copy</button>
       <button type="button" class="button" disabled=${blocked} onClick=${saveSetup}>Setup sheet</button>
-      <button type="button" class="button primary" disabled=${blocked} onClick=${save}><${Icon} name="save" />Save .cnc</button>
+      ${machine.controller === 'fscut' && html`<button type="button" class="button" disabled=${blocked} onClick=${saveFscut}>FSCUT JSON</button>`}
+      <button type="button" class="button primary" disabled=${blocked} onClick=${save}><${Icon} name="save" />Save .${extension}</button>
     </div>
   </div>`;
 }
