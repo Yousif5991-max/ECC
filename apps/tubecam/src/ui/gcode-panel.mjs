@@ -108,7 +108,8 @@ export function GcodePanel() {
     if (!code) return;
     const result = await saveFile(name, code);
     const trouble = isInstalled ? 'The file could not be saved.' : 'This preview can\u2019t save files.';
-    store.toast(result === 'saved' ? `Saved ${name}` : `${trouble} Use Copy instead.`);
+    const where = isInstalled ? ' in Downloads/TubeCAM' : '';
+    store.toast(result === 'saved' ? `Saved ${name}${where}` : `${trouble} Use Copy instead.`);
   };
   const copy = async () => {
     const code = safeText();

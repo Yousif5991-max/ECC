@@ -494,8 +494,13 @@ test('R3 acceptance: TubeView constructor cleanup, Stage context-loss/bootNotice
   };
 
   // 1. TubeView constructor throw cleans up listeners and disposes cleanly
-  const failEnv = installDomWebGLEnv({ failAfterPrograms: 1 });
+  const failEnv = installDomWebGLEnv();
   const failCanvas = failEnv.makeEl('canvas');
+  const origAddListener = failCanvas.addEventListener.bind(failCanvas);
+  failCanvas.addEventListener = (type, fn, opts) => {
+    if (type === 'webglcontextlost') throw new Error('Simulated listener failure');
+    return origAddListener(type, fn, opts);
+  };
   assert.throws(() => new TubeView(failCanvas));
   assert.equal(failCanvas.listeners.get('pointerdown')?.size ?? 0, 0);
   assert.equal(failCanvas.listeners.get('webglcontextlost')?.size ?? 0, 0);

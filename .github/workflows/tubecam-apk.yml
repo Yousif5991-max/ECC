@@ -1,0 +1,65 @@
+name: TubeCAM APK
+
+# Tests the TubeCAM app and builds its Android APK whenever the app changes.
+# The APK is attached to the run: Actions -> TubeCAM APK -> latest run -> Artifacts.
+
+on:
+  push:
+    branches: [main]
+    paths: ['apps/tubecam/**', '.github/workflows/tubecam-apk.yml']
+  pull_request:
+    branches: [main]
+    paths: ['apps/tubecam/**', '.github/workflows/tubecam-apk.yml']
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  apk:
+    name: Test and build APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: apps/tubecam
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '22.x'
+          cache: npm
+          cache-dependency-path: apps/tubecam/package-lock.json
+
+      - name: Install
+        run: npm ci --include=optional --ignore-scripts
+
+      - name: Test
+        run: npm test
+
+      # The Ubuntu runner already has JDK 17 and the Android SDK.
+      - name: Build APK
+        working-directory: apps/tubecam/android
+        run: |
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          chmod +x gradlew
+          ./gradlew assembleDebug lint --console=plain
+          cp app/build/outputs/apk/debug/app-debug.apk "tubecam-${GITHUB_SHA::7}-debug.apk"
+
+      - name: Upload APK
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: tubecam-apk
+          path: apps/tubecam/android/tubecam-*-debug.apk
+          if-no-files-found: error
+          retention-days: 30
