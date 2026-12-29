@@ -3,39 +3,39 @@
 @font-face { font-family: "JetBrains Mono"; font-weight: 400; font-display: block; src: url("@fontsource/jetbrains-mono/files/jetbrains-mono-latin-400-normal.woff2") format("woff2"); }
 
 /*
- * Enamel: the grey-green machine tools are painted, chosen to rest the eyes.
- * Dye: layout blue. Marks what you are working on and what you can press.
- * Arc: orange. Only ever means the torch and its path.
- * Window: dark display. Anything the machine says, positions and G-code.
+ * SigmaTUBE SW x SolidWorks Industrial Palette:
+ * Slate-steel engineering surfaces, crisp vermilion-red brand accents,
+ * molten-orange laser path indicators, and a midnight-navy CNC console window.
  */
 .app {
   --font: "B612", system-ui, sans-serif;
   --mono: "JetBrains Mono", ui-monospace, monospace;
 
-  --plate: #e5eae3;
-  --well: #d2dad1;
-  --face: #f7f9f5;
-  --line: #bcc7bc;
-  --edge: #75837a;
-  --ink: #17211c;
-  --ink-2: #47554d;
-  --dye: #1f2f9c;
-  --dye-fill: #1f2f9c;
+  --plate: #f1f4f8;
+  --well: #e2e8f0;
+  --face: #ffffff;
+  --line: #cbd5e1;
+  --edge: #64748b;
+  --ink: #0f172a;
+  --ink-2: #475569;
+  --dye: #c82313;
+  --dye-fill: #e03110;
   --on-dye: #ffffff;
-  --dye-wash: #d6dcf2;
-  --arc: #b23608;
-  --arc-fill: #d9480f;
-  --warn: #6f4a00;
-  --warn-wash: #f3e5bf;
-  --stop: #a11f10;
-  --stop-wash: #f7dcd5;
-  --window: #14201b;
-  --window-2: #1e2c26;
-  --window-ink: #dff1e6;
-  --window-dim: #93a99d;
-  --stage-top: #e2e9e1;
-  --stage-low: #c4cfc4;
-  --lift: 0 1px 2px rgb(23 33 28 / 0.14), 0 6px 18px rgb(23 33 28 / 0.10);
+  --dye-wash: #fee7e2;
+  --arc: #c2410c;
+  --arc-fill: #f97316;
+  --warn: #854d0e;
+  --warn-wash: #fef3c7;
+  --stop: #991b1b;
+  --stop-wash: #fee2e2;
+  --window: #0b1929;
+  --window-2: #142a42;
+  --window-ink: #eaf2fb;
+  --window-dim: #8aa4bf;
+  --stage-top: #f4f7fa;
+  --stage-low: #d5dfe9;
+  --accent-grad: linear-gradient(90deg, #b81d13 0%, #e03110 52%, #f25c19 100%);
+  --lift: 0 1px 2px rgb(15 23 42 / 0.12), 0 8px 22px rgb(15 23 42 / 0.10);
 
   --r-control: 8px;
   --r-sheet: 16px;
@@ -43,29 +43,30 @@
 }
 
 .app[data-theme="dark"] {
-  --plate: #1d2521;
-  --well: #131916;
-  --face: #2b3630;
-  --line: #3b4841;
-  --edge: #7d8d84;
-  --ink: #e9efea;
-  --ink-2: #b0bdb5;
-  --dye: #afbbff;
-  --dye-fill: #4456d8;
+  --plate: #0f172a;
+  --well: #090e1a;
+  --face: #1e293b;
+  --line: #334155;
+  --edge: #64748b;
+  --ink: #f1f5f9;
+  --ink-2: #94a3b8;
+  --dye: #ff7a59;
+  --dye-fill: #e03110;
   --on-dye: #ffffff;
-  --dye-wash: #2c3769;
-  --arc: #ff9360;
-  --arc-fill: #f0561d;
-  --warn: #f1c874;
-  --warn-wash: #41351a;
-  --stop: #ffa796;
-  --stop-wash: #4b231c;
-  --window: #0a0f0d;
-  --window-2: #161f1b;
-  --window-ink: #dff1e6;
-  --window-dim: #8fa598;
-  --stage-top: #35413b;
-  --stage-low: #1a221e;
-  --lift: 0 1px 2px rgb(0 0 0 / 0.4), 0 6px 18px rgb(0 0 0 / 0.3);
+  --dye-wash: #3b1914;
+  --arc: #fdba74;
+  --arc-fill: #f97316;
+  --warn: #fcd34d;
+  --warn-wash: #3a2e10;
+  --stop: #fca5a5;
+  --stop-wash: #3d1619;
+  --window: #050b14;
+  --window-2: #0f1e31;
+  --window-ink: #eaf2fb;
+  --window-dim: #7f9ab5;
+  --stage-top: #1c2939;
+  --stage-low: #0b1420;
+  --accent-grad: linear-gradient(90deg, #b81d13 0%, #e03110 52%, #f25c19 100%);
+  --lift: 0 1px 2px rgb(0 0 0 / 0.45), 0 8px 24px rgb(0 0 0 / 0.35);
   color-scheme: dark;
 }
