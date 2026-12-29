@@ -26,9 +26,55 @@ export const newId = () => `c${Date.now().toString(36)}${(serial++).toString(36)
 
 export const COMMON_SIZES = {
   round: [21.3, 26.9, 33.7, 42.4, 48.3, 60.3, 76.1, 88.9, 114.3].map(od => ({ od })),
-  square: [25, 30, 40, 50, 60, 80, 100].map(width => ({ width })),
-  rect: [[40, 20], [50, 30], [60, 40], [80, 40], [100, 50], [120, 60]].map(([width, height]) => ({ width, height })),
+  square: [20, 25, 30, 40, 50, 60, 80, 100].map(width => ({ width })),
+  rect: [[40, 20], [50, 25], [50, 30], [60, 30], [60, 40], [80, 40], [100, 50], [120, 60]].map(([width, height]) => ({ width, height })),
 };
+
+/**
+ * One-tap shop-floor presets matched to common 6 m tube-laser setups in Egypt
+ * (10th of Ramadan, 6th of October, Sadat City, Alexandria job shops).
+ * Always verify OEM M-codes and +B/-B sign with a laser-OFF dry run.
+ */
+export const EGYPT_MACHINE_PRESETS = [
+  {
+    id: 'egypt-light-2kw',
+    label: 'EG Light 2 kW (6 m)',
+    note: 'Furniture, gates & thin tubes (1-3 mm)',
+    patch: {
+      laserPowerKw: 2,
+      bevelMode: 'vertical',
+      travelX: 6000,
+      chuckKeepOut: 120,
+      starfire: { model: 'SF-2100C', feedMode: 'G94', dwellMode: 'G04P', endCode: 'M30', kerfCancel: true, g17: true },
+    },
+  },
+  {
+    id: 'egypt-jobshop-3kw',
+    label: 'EG Job Shop 3 kW (6 m)',
+    note: 'General fabrication & miter bevel (1.5-6 mm)',
+    patch: {
+      laserPowerKw: 3,
+      bevelMode: 'normal',
+      bevelLimit: 45,
+      travelX: 6000,
+      chuckKeepOut: 150,
+      starfire: { model: 'SF-2200S', feedMode: 'G94', dwellMode: 'G04P', endCode: 'M30', kerfCancel: true, g17: true },
+    },
+  },
+  {
+    id: 'egypt-heavy-6kw',
+    label: 'EG Heavy 6 kW (6 m)',
+    note: 'Structural SHS/RHS & thick pipe (4-12 mm)',
+    patch: {
+      laserPowerKw: 6,
+      bevelMode: 'normal',
+      bevelLimit: 45,
+      travelX: 6000,
+      chuckKeepOut: 200,
+      starfire: { model: 'SF-2300S', feedMode: 'G94', dwellMode: 'G04P', endCode: 'M30', kerfCancel: true, g17: true },
+    },
+  },
+];
 
 export const newEnd = (type = 'straight') => ({ type, angle: type === 'saddle' ? 90 : 45, turn: 0, mate: 60.3, offset: 0, fit: 'outside' });
 

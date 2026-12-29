@@ -2,7 +2,7 @@
 
 import { useId, useState } from 'preact/hooks';
 import { CONTROLLERS } from '../engine/gcode.mjs';
-import { STARFIRE_MODELS, defaultMachine } from '../engine/defaults.mjs';
+import { EGYPT_MACHINE_PRESETS, STARFIRE_MODELS, defaultMachine } from '../engine/defaults.mjs';
 import { LASER_POWERS_KW } from '../engine/materials.mjs';
 import { bare } from '../state/format.mjs';
 import { isInstalled, readSecret, writeSecret } from '../state/host.mjs';
@@ -22,6 +22,14 @@ function Machine() {
   const setSf = patch => set({ starfire: { ...sf, ...patch } });
   return html`
     <${Notice} level="info">Configured for a <strong>5-axis fiber-laser tube cutter</strong> (X/Y/Z linear head, B bevel axis, ${word} rotary chuck) with <strong>Starfire CNC</strong>.</${Notice}>
+    <h3>Egypt Shop-Floor Presets (6 m bar)</h3>
+    <div class="actions" style="flex-wrap:wrap;gap:6px;margin-bottom:8px">
+      ${EGYPT_MACHINE_PRESETS.map(preset => html`<button type="button" class="button" key=${preset.id} title=${preset.note}
+        onClick=${() => {
+          set({ ...preset.patch, starfire: { ...sf, ...preset.patch.starfire } });
+          store.toast(`Applied ${preset.label}. Verify M-codes with laser OFF.`);
+        }}>${preset.label}</button>`)}
+    </div>
     <h3>Starfire Controller</h3>
     <${Select} label="Controller model" value=${sf.model} onChange=${model => setSf({ model })}
       options=${STARFIRE_MODELS.map(v => ({ value: v, label: v }))} />

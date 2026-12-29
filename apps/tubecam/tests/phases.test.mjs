@@ -3,11 +3,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { defaultJob, defaultMachine, newEnd } from '../src/engine/defaults.mjs';
+import { COMMON_SIZES, EGYPT_MACHINE_PRESETS, defaultJob, defaultMachine, newEnd } from '../src/engine/defaults.mjs';
 import { createPlan, emitSafeGcode } from '../src/engine/plan.mjs';
 import { buildPlayback, samplePlayback, stepBlock } from '../src/engine/playback.mjs';
 import { detectCadFormat, importCadFile } from '../src/engine/cad-import.mjs';
-import { estimateQuote, nestJobs } from '../src/engine/nesting.mjs';
+import { buildCutListCsv, estimateQuote, nestJobs } from '../src/engine/nesting.mjs';
 import { buildSetupSheet, programChecksum } from '../src/engine/quality.mjs';
 
 test('Phase A: closed-loop playback parses actual Starfire .cnc and detects collisions', () => {
@@ -109,4 +109,36 @@ test('Phase C: 1D bar nesting, common-line savings, quoting, and setup sheet che
   assert.ok(sheet.includes(hash1));
   assert.ok(sheet.includes('Starfire SF-2100C'));
   assert.ok(sheet.includes('SINGLE-BLOCK DRY RUN'));
+  assert.ok(sheet.includes('تشغيل تجريبي'));
+});
+
+test('Egypt market presets, 6 m stock sizes, and Excel CSV cut list export', () => {
+  assert.ok(COMMON_SIZES.square.some(s => s.width === 20));
+  assert.ok(COMMON_SIZES.rect.some(r => r.width === 50 && r.height === 25));
+  assert.ok(COMMON_SIZES.rect.some(r => r.width === 60 && r.height === 30));
+
+  for (const preset of EGYPT_MACHINE_PRESETS) {
+    const base = defaultMachine();
+    const machine = { ...base, ...preset.patch, starfire: { ...base.starfire, ...preset.patch.starfire } };
+    const safeJob = {
+      ...defaultJob(),
+      tube: { ...defaultJob().tube, length: 800 },
+      left: newEnd('none'),
+      right: { ...newEnd('miter'), angle: 30 },
+      openings: [],
+    };
+    const plan = createPlan(safeJob, machine);
+    const out = emitSafeGcode(plan);
+    assert.equal(out.extension, 'cnc');
+    assert.equal(out.validation.ok, true, `${preset.id} failed validation`);
+    assert.equal(machine.travelX, 6000);
+  }
+
+  const j = { ...defaultJob(), name: 'Gate, "Post" A', left: newEnd('straight'), right: newEnd('straight'), tube: { ...defaultJob().tube, length: 1200 }, qty: 2 };
+  const nested = nestJobs([j], { stockLength: 6000, chuckAllowance: 120, gap: 5 });
+  const csv = buildCutListCsv(nested, 6000);
+  const rows = csv.trim().split('\n');
+  assert.equal(rows.length, 3);
+  assert.match(rows[0], /Profile,Material,Bar #/);
+  assert.match(rows[1], /"Gate, ""Post"" A"/);
 });
