@@ -151,6 +151,9 @@ export function validateMachineBounds(plan) {
   }
 
   const post = machine.controller && Object.hasOwn(CONTROLLERS, machine.controller) ? CONTROLLERS[machine.controller] : null;
+  if (machine.controller === 'fscut' && machine.starfire?.dwellMode === 'internal') {
+    errors.push(err('invalid-fscut-dwell', 'machine', 'FSCUT / CypCut requires an explicit pierce dwell. Select G04 P or G04 X in Machine settings.'));
+  }
   if (!post) {
     errors.push(err('invalid-controller', 'machine', `Only Starfire CNC is supported (got "${machine.controller}").`));
   } else if (!post.allowedRotaries.includes(machine.rotaryWord)) {
