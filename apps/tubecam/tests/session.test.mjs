@@ -5,13 +5,17 @@ import assert from 'node:assert/strict';
 
 import { createSession } from '../src/assistant/session.mjs';
 import { saveLocal, writeSecret } from '../src/state/host.mjs';
+
+/** An AI service with one model that answered when tested. */
+const READY = { endpoint: 'https://ai.test/v1', model: 'test-model', models: [{ id: 'test-model', ms: 300, json: true }] };
+const setUp = ready => saveLocal('ai', ready ? READY : {});
 import { createStore } from '../src/state/store.mjs';
 
 const SADDLE = [{ op: 'end', target: 'left', type: '', set: { type: 'saddle', mate: 76.1, angle: 60 } }];
 const UNREADABLE = 'make it lighter without losing strength';
 
-/** Claude, answering only when the test says so. */
-function pendingClaude() {
+/** The AI, answering only when the test says so. */
+function pendingAi() {
   const asked = [];
   const ask = request => new Promise((answer, fail) => {
     asked.push({ ...request, answer, fail });
@@ -25,15 +29,16 @@ const last = store => store.get().talk.at(-1);
 
 beforeEach(() => {
   saveLocal('jobs', null);
-  writeSecret('claude', '');
+  writeSecret('ai', '');
+  setUp(false);
 });
 
 function open({ tab = 'ask', key = 'test-key' } = {}) {
-  writeSecret('claude', key);
+  setUp(Boolean(key));
   const store = createStore();
-  const claude = pendingClaude();
+  const ai = pendingAi();
   store.go(tab);
-  return { store, session: createSession(store, claude.ask), asked: claude.asked };
+  return { store, session: createSession(store, ai.ask), asked: ai.asked };
 }
 
 test('an answer that arrives on another tab leaves the part and its program alone', async () => {
@@ -47,7 +52,7 @@ test('an answer that arrives on another tab leaves the part and its program alon
   assert.equal(store.get().proposal, null);
   assert.equal(store.get().plan, plan);
   assert.equal(last(store).state, 'suggested');
-  assert.equal(store.get().toast.text, 'Claude has answered');
+  assert.equal(store.get().toast.text, 'The AI has answered');
 
   store.get().toast.action.run();
   session.resume();
@@ -84,13 +89,13 @@ test('a suggestion that no longer changes anything is not called applied', () =>
   assert.equal(last(store).state, 'dropped');
 });
 
-test('a request read only in part can go to Claude once there is a key', async () => {
+test('a request read only in part can go to the AI once one is set up', async () => {
   const { store, session, asked } = open({ key: '' });
   session.ask('make the holes 18 and polish the welds');
   assert.equal(last(store).state, 'suggested');
   assert.equal(last(store).missed.length, 1);
 
-  writeSecret('claude', 'test-key');
+  setUp(true);
   session.retry(last(store).id);
   assert.equal(store.get().proposal, null);
   assert.equal(last(store).state, 'working');
@@ -165,7 +170,7 @@ test('the first edit to another part can be undone', () => {
   assert.equal(store.get().job.tube.length, 400);
 });
 
-test('Claude is told what was asked before and whether it was applied', () => {
+test('the AI is told what was asked before and whether it was applied', () => {
   const { session, store, asked } = open();
   session.ask('Cut both ends at 30\u00b0');
   session.apply(last(store).id);

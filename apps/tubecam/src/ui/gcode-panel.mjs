@@ -57,7 +57,8 @@ export function GcodePanel() {
   const save = async () => {
     const result = await saveFile(name, text());
     const trouble = isInstalled ? 'The file could not be saved.' : 'This preview can\u2019t save files.';
-    store.toast(result === 'saved' ? `Saved ${name}` : `${trouble} Use Copy instead.`);
+    const where = isInstalled ? ' in Downloads/TubeCAM' : '';
+    store.toast(result === 'saved' ? `Saved ${name}${where}` : `${trouble} Use Copy instead.`);
   };
   const copy = async () => store.toast(await copyText(text()) ? 'G-code copied' : 'Copying is blocked here.');
 

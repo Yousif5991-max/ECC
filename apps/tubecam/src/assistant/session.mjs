@@ -3,19 +3,20 @@
  * a finished part, so a suggestion always applies to the part as it is now.
  */
 
-import { readSecret } from '../state/host.mjs';
 import { newId } from '../engine/defaults.mjs';
-import { askClaude, explain, wasStopped } from './claude.mjs';
+import { askAi, explain, wasStopped } from './ai.mjs';
+import { aiConfig, aiReady, dropModel } from './config.mjs';
 import { applyOps } from './ops.mjs';
 import { readRequest } from './reader.mjs';
 
-export const hasKey = () => Boolean(readSecret('claude'));
+/** True once an AI service and a model that answers are set up in Settings. */
+export const canAskAi = aiReady;
 
 /** The last few exchanges, so that "make it bigger" has something to refer to. */
 const before = (talk, id) => talk.slice(0, talk.findIndex(t => t.id === id)).slice(-4)
   .map(({ said, changes, reply, state }) => ({ said, changes, reply, applied: state === 'applied' }));
 
-export function createSession(store, ask = askClaude) {
+export function createSession(store, ask = askAi) {
   let running = null;
 
   const update = (id, patch) => store.set({ talk: store.get().talk.map(t => (t.id === id ? { ...t, ...patch } : t)) });
@@ -57,7 +58,7 @@ export function createSession(store, ask = askClaude) {
         if (!show(id)) update(id, { state: 'said', reply: 'The part is already like that.' });
         return;
       }
-      if (!hasKey()) {
+      if (!canAskAi()) {
         update(id, { by: 'device', ops: device.ops, missed: device.missed });
         if (!device.ops.length || !show(id)) update(id, { state: 'needs-key' });
         return;
@@ -67,19 +68,19 @@ export function createSession(store, ask = askClaude) {
       return;
     }
 
-    update(id, { by: 'claude', state: 'working', ops: [], missed: [] });
+    update(id, { by: 'ai', state: 'working', ops: [], missed: [], model: null });
     running?.abort();
     const mine = new AbortController();
     running = mine;
     try {
       const answer = await ask({
-        apiKey: readSecret('claude'), request: said, earlier: before(talk, id),
-        job, checks: plan.checks, units: machine.units, signal: mine.signal,
+        config: aiConfig(), request: said, earlier: before(talk, id),
+        job, checks: plan.checks, units: machine.units, signal: mine.signal, onFail: dropModel,
       });
       mine.signal.throwIfAborted();
-      update(id, { reply: answer.reply, ops: answer.ops });
+      update(id, { reply: answer.reply, ops: answer.ops, model: answer.model ?? null });
       if (!show(id)) update(id, { state: 'said' });
-      if (store.get().tab !== 'ask') store.toast('Claude has answered', { label: 'Show', run: () => store.go('ask') });
+      if (store.get().tab !== 'ask') store.toast('The AI has answered', { label: 'Show', run: () => store.go('ask') });
     } catch (error) {
       update(id, wasStopped(error) ? { state: 'stopped' } : { state: 'failed', reply: explain(error) });
     } finally {

@@ -1,9 +1,11 @@
-/** Machine, floating head, Claude and display settings. */
+/** Machine, floating head, AI service and display settings. */
 
-import { useId, useState } from 'preact/hooks';
+import { useEffect, useId, useRef, useState } from 'preact/hooks';
+import { AiError, explain, listModels, normalEndpoint, PROVIDERS, testModels, wasStopped } from '../assistant/ai.mjs';
+import { aiConfig, saveAiConfig } from '../assistant/config.mjs';
 import { CONTROLLERS } from '../engine/gcode.mjs';
-import { bare } from '../state/format.mjs';
-import { isInstalled, readSecret, writeSecret } from '../state/host.mjs';
+import { bare, plural } from '../state/format.mjs';
+import { isInstalled } from '../state/host.mjs';
 import { Choice, Notice, NumberField, Segmented, Select, Switch } from './controls.mjs';
 import { html, useStore } from './h.mjs';
 
@@ -106,30 +108,102 @@ function Head() {
     </div>`;
 }
 
+const speed = ms => (ms < 1000 ? `${ms} ms` : `${(ms / 1000).toFixed(1)} s`);
+
 function Assistant() {
   const [, store] = useStore();
-  const id = useId();
-  const [key, setKey] = useState(readSecret('claude'));
+  const ids = { endpoint: useId(), key: useId() };
+  const [config, setConfig] = useState(aiConfig);
+  const [endpoint, setEndpoint] = useState(config.endpoint);
+  const [key, setKey] = useState(config.key);
   const [shown, setShown] = useState(false);
-  const saved = readSecret('claude');
-  const save = value => {
-    writeSecret('claude', value.trim());
-    setKey(value.trim());
-    store.toast(value ? 'API key saved' : 'API key removed');
+  const [work, setWork] = useState(null);
+  const running = useRef(null);
+  useEffect(() => () => running.current?.abort(), []);
+
+  const provider = PROVIDERS.find(p => p.id === config.provider) ?? PROVIDERS.at(-1);
+  const plain = /^http:/i.test(normalEndpoint(endpoint));
+  const keep = patch => setConfig(saveAiConfig(patch));
+
+  /** Fetch the list of models, then try each one and keep those that answer. */
+  const findModels = async (target = { endpoint: config.endpoint, key: config.key }) => {
+    running.current?.abort();
+    const stop = new AbortController();
+    running.current = stop;
+    try {
+      setWork({ step: 'finding' });
+      const all = await listModels(target, { signal: stop.signal });
+      if (!all.length) throw new AiError('missing', 'The service lists no chat models.');
+      setWork({ step: 'testing', done: 0, total: all.length });
+      const { working, failed } = await testModels(target, all, {
+        signal: stop.signal, onProgress: (done, total) => setWork({ step: 'testing', done, total }),
+      });
+      keep({ models: working, failed: failed.length, tested: Date.now() });
+      const auth = failed.find(f => f.error === 'auth');
+      setWork(working.length ? null : { step: 'failed', text: auth ? explain(auth) : 'No model answered. Check the key and the endpoint, then test again.' });
+      store.toast(working.length ? `${plural(working.length, 'model')} answered` : 'No model answered');
+    } catch (error) {
+      setWork(wasStopped(error) ? null : { step: 'failed', text: explain(error) });
+    } finally {
+      if (running.current === stop) running.current = null;
+    }
   };
+
+  const save = event => {
+    event.preventDefault();
+    const target = { endpoint: normalEndpoint(endpoint), key: key.trim() };
+    setEndpoint(target.endpoint);
+    keep({ ...target, models: [], failed: 0, tested: 0 });
+    findModels(target);
+  };
+  const choose = id => {
+    keep({ provider: id, endpoint: PROVIDERS.find(p => p.id === id).endpoint || config.endpoint });
+    setEndpoint(PROVIDERS.find(p => p.id === id).endpoint || endpoint);
+  };
+  const forget = () => {
+    running.current?.abort();
+    setKey('');
+    keep({ key: '', models: [], failed: 0, tested: 0 });
+    store.toast('API key removed');
+  };
+
   return html`
-    <p class="hint">Common requests are read on this device and need no key. Claude handles everything else. Each request sends the part\u2019s dimensions and what you typed, and is billed to your key.</p>
-    <form class="field" onSubmit=${e => { e.preventDefault(); save(key); }}>
-      <label for=${id}>Claude API key</label>
-      <input id=${id} class="text-field mono" type=${shown ? 'text' : 'password'} autocomplete="off" autocapitalize="off" spellcheck=${false}
-        placeholder="sk-ant-" value=${key} onInput=${e => setKey(e.currentTarget.value)} />
-      <${Switch} label="Show the key" checked=${shown} onChange=${setShown} />
+    <p class="hint">Common requests are read on this device. Anything else goes to an AI service you choose: any service with an OpenAI-style API works. Each request sends the part\u2019s dimensions and what you typed, and is billed to your key.</p>
+    <${Select} label="Service" value=${provider.id} onChange=${choose} options=${PROVIDERS.map(p => ({ value: p.id, label: p.name }))} />
+    <form onSubmit=${save}>
+      <div class="field">
+        <label for=${ids.endpoint}>Endpoint</label>
+        <input id=${ids.endpoint} class="text-field mono" type="text" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck=${false}
+          placeholder="https://api.example.com/v1" value=${endpoint} onInput=${e => setEndpoint(e.currentTarget.value)} />
+      </div>
+      <div class="field">
+        <label for=${ids.key}>API key</label>
+        <input id=${ids.key} class="text-field mono" type=${shown ? 'text' : 'password'} autocomplete="off" autocapitalize="off" spellcheck=${false}
+          placeholder="Not needed for a local server" value=${key} onInput=${e => setKey(e.currentTarget.value)} />
+        <${Switch} label="Show the key" checked=${shown} onChange=${setShown} />
+      </div>
+      ${plain && html`<${Notice} level="warn">This endpoint is not encrypted, so the key and your requests can be read on the network. Use it only on your own network.</${Notice}>`}
       <div class="actions">
-        ${saved && html`<button type="button" class="button danger" onClick=${() => save('')}>Remove</button>`}
-        <button type="submit" class="button primary" disabled=${!key.trim() || key.trim() === saved}>Save key</button>
+        ${config.key && html`<button type="button" class="button danger" onClick=${forget}>Remove key</button>`}
+        <button type="submit" class="button primary" disabled=${!normalEndpoint(endpoint) || Boolean(work && work.step !== 'failed')}>
+          Save and find models</button>
       </div>
     </form>
-    <${Notice} level="info">${isInstalled ? 'The key is kept in Android\u2019s encrypted storage.' : 'In this preview the key is kept only until you close the page.'}</${Notice}>`;
+    ${work?.step === 'finding' && html`<p class="waiting"><i />Fetching the list of models</p>`}
+    ${work?.step === 'testing' && html`<p class="waiting"><i />Testing ${work.done} of ${plural(work.total, 'model')}
+      <button type="button" class="button quiet" onClick=${() => running.current?.abort()}>Stop</button></p>`}
+    ${work?.step === 'failed' && html`<${Notice} level="error">${work.text}</${Notice}>`}
+    ${config.models.length > 0 && html`
+      <h3>Models that answered</h3>
+      <ul class="jobs models" role="radiogroup" aria-label="Model">
+        ${config.models.map(m => html`<li key=${m.id} aria-current=${m.id === config.model ? 'true' : undefined}>
+          <button type="button" role="radio" aria-checked=${m.id === config.model} onClick=${() => keep({ model: m.id })}>
+            <strong class="mono">${m.id}</strong><small>Answered in ${speed(m.ms)}${m.json ? '' : ', without JSON mode'}</small>
+          </button></li>`)}
+      </ul>
+      <p class="hint">${config.failed ? `${plural(config.failed, 'model')} did not answer and ${config.failed === 1 ? 'is' : 'are'} hidden. ` : ''}A model that stops answering leaves the list. Tested ${new Date(config.tested).toLocaleString()}.</p>`}
+    ${config.tested > 0 && !work && html`<div class="actions"><button type="button" class="button" onClick=${() => findModels()}>Test again</button></div>`}
+    <${Notice} level="info">${isInstalled ? 'The key is kept in Android\u2019s encrypted storage.' : 'In this preview the key is kept only until you close the page, and some services refuse requests from a web page. The Android app sends them itself.'}</${Notice}>`;
 }
 
 function Display() {

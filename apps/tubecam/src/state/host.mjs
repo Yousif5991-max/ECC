@@ -65,7 +65,56 @@ export async function saveFile(name, text) {
   return 'saved';
 }
 
+const calls = new Map();
+let lastCall = 0;
+
+/** Android answers a `request` through here: status 0 with an error when nothing came back. */
+globalThis.TubeHostReply = (id, status, text, error) => {
+  const call = calls.get(id);
+  if (!call) return;
+  calls.delete(id);
+  call.settle();
+  if (status) call.resolve({ status, text });
+  else call.reject(Object.assign(new Error(error || 'No answer'), { kind: /timeout/i.test(error) ? 'timeout' : 'network' }));
+};
+
+const stopped = () => new DOMException('Stopped', 'AbortError');
+
+/**
+ * An HTTP request, resolving to { status, text }. The installed app sends it from
+ * Android, so services that refuse requests from web pages still answer. Rejects
+ * with an AbortError when stopped, or an error whose kind is timeout or network.
+ */
+export function request({ url, method = 'GET', headers = {}, body, timeout = 60_000, signal }) {
+  const host = bridge();
+  if (signal?.aborted) return Promise.reject(stopped());
+  if (host?.request) {
+    return new Promise((resolve, reject) => {
+      const id = ++lastCall;
+      const abort = () => {
+        calls.delete(id);
+        host.cancel(id);
+        reject(stopped());
+      };
+      signal?.addEventListener('abort', abort, { once: true });
+      calls.set(id, { resolve, reject, settle: () => signal?.removeEventListener('abort', abort) });
+      host.request(id, url, method, JSON.stringify(headers), body ?? '', timeout);
+    });
+  }
+  const timer = AbortSignal.timeout(timeout);
+  const both = signal ? AbortSignal.any([signal, timer]) : timer;
+  return fetch(url, { method, headers, body, signal: both })
+    .then(async response => ({ status: response.status, text: await response.text() }))
+    .catch(error => {
+      if (signal?.aborted) throw stopped();
+      if (timer.aborted) throw Object.assign(new Error('No answer in time'), { kind: 'timeout' });
+      throw Object.assign(new Error(error.message || 'Could not connect'), { kind: 'network' });
+    });
+}
+
 export async function copyText(text) {
+  const host = bridge();
+  if (host?.copy) return host.copy(text);
   try {
     await navigator.clipboard.writeText(text);
     return true;

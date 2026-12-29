@@ -121,3 +121,4 @@ button.notice { width: 100%; border: 0; cursor: pointer; }
 .jobs li strong, .jobs li small { display: block; }
 .jobs li small { font: 400 12px var(--font); color: var(--ink-2); }
 .jobs li[aria-current] strong { color: var(--dye); }
+.models strong { overflow-wrap: anywhere; font-size: 14px; }

@@ -8,7 +8,7 @@ import { MAX_TOTAL_CUTS } from '../src/engine/limits.mjs';
 import { buildTubeMesh } from '../src/engine/mesh.mjs';
 import { readRequest } from '../src/assistant/reader.mjs';
 import { applyOps } from '../src/assistant/ops.mjs';
-import { explain } from '../src/assistant/claude.mjs';
+import { explain } from '../src/assistant/ai.mjs';
 import * as format from '../src/state/format.mjs';
 import { isStorageFallback } from '../src/state/host.mjs';
 
