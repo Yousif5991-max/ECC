@@ -1,4 +1,25 @@
-/** Starting job and machine. Lengths in mm, angles in degrees, rates per minute. */
+/** Starting job and machine for a 5-axis fiber-laser tube cutter with Starfire CNC. */
+
+export const STARFIRE_MODELS = ['SF-2100C', 'SF-2100S', 'SF-2200S', 'SF-2300S'];
+export const STARFIRE_FEED_MODES = ['G94', 'G93'];
+export const STARFIRE_DWELL_MODES = ['G04P', 'G04X', 'internal'];
+export const STARFIRE_END_CODES = ['M30', 'M02'];
+export const STARFIRE_SENSING_MODES = ['internal', 'capacitive', 'switch'];
+export const BEVEL_MODES = ['vertical', 'normal'];
+
+export const CONTROLLERS = {
+  starfire: {
+    name: 'Starfire (SF-2100 / 5-Axis Laser)',
+    extension: 'cnc',
+    rotary: 'A',
+    allowedRotaries: ['A', 'C'],
+    probe: 'G38.2',
+    on: 'M07',
+    off: 'M08',
+    dwell: true,
+    setup: [],
+  },
+};
 
 let serial = 0;
 export const newId = () => `c${Date.now().toString(36)}${(serial++).toString(36)}`;
@@ -46,9 +67,15 @@ export function blankJob() {
   return { ...job, name: 'New part', left: newEnd(), right: newEnd(), openings: [] };
 }
 
+/**
+ * Default machine profile: 5-axis Fiber Laser tube cutter
+ * (X/Y/Z linear head + B bevel axis [B0 vertical] + A fixed rotary chuck)
+ * controlled by Starfire SF-2100/2200/2300 series CNC.
+ */
 export function defaultMachine() {
   return {
-    controller: 'grblhal',
+    controller: 'starfire',
+    laserPowerKw: 2,
     rotaryWord: 'A',
     rotaryUnits: 'deg',
     rotaryReverse: false,
@@ -58,28 +85,46 @@ export function defaultMachine() {
     safeZ: null,
     rotaryLimit: 0,
     unwindRotary: false,
+    bevelMode: 'vertical',
+    bevelLimit: 45,
+    headRadius: 20,
+    emitPowerWord: false,
     dwellUnits: 's',
-    torchOn: '',
-    torchOff: '',
-    thcOn: '',
-    thcOff: '',
+    laserOn: '',
+    laserOff: '',
+    heightOn: '',
+    heightOff: '',
+    gasOn: '',
+    gasOff: '',
     travelX: 3000,
+    travelY: 150,
     rapidX: 10000,
     rapidA: 7200,
+    rapidB: 3600,
     rapidZ: 5000,
-    leadIn: 5,
-    overcut: 4,
+    leadIn: 2,
+    overcut: 1.5,
     leadOut: 0,
+    starfire: {
+      model: 'SF-2100C',
+      feedMode: 'G94',
+      dwellMode: 'G04P',
+      lineNumbers: false,
+      endCode: 'M30',
+      kerfCancel: true,
+      g17: true,
+    },
     head: {
-      touchOff: true,
+      touchOff: false,
+      sensingMode: 'internal',
       followHeight: true,
-      switchTravel: 1.5,
+      switchTravel: 0.5,
       probeFeed: 600,
       probeDistance: 60,
-      pierceHeight: 3.8,
-      cutHeight: 1.5,
+      pierceHeight: 4.0,
+      cutHeight: 1.0,
       plungeFeed: 1500,
-      clearance: 15,
+      clearance: 20,
     },
   };
 }

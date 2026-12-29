@@ -8,18 +8,37 @@
 
 const bridge = () => globalThis.TubeHost ?? null;
 const memory = new Map();
+const corruptKeys = new Set();
 let storageFallback = false;
 
 export const isInstalled = Boolean(bridge());
 export const isStorageFallback = () => storageFallback;
+export const getStorageStatus = () => ({ fallback: storageFallback, corruptKeys: [...corruptKeys] });
+
+export function clearStorageNotice(key) {
+  if (key === undefined) corruptKeys.clear();
+  else corruptKeys.delete(key);
+}
 
 export function loadLocal(key, fallback) {
+  let text;
   try {
     const host = bridge();
-    const text = host ? host.load(key) : globalThis.localStorage.getItem(`tubecam.${key}`);
-    return text ? JSON.parse(text) : fallback;
+    text = host ? host.load(key) : globalThis.localStorage.getItem(`tubecam.${key}`);
   } catch {
     storageFallback = true;
+    return memory.get(key) ?? fallback;
+  }
+  if (!text) {
+    corruptKeys.delete(key);
+    return fallback;
+  }
+  try {
+    const parsed = JSON.parse(text);
+    corruptKeys.delete(key);
+    return parsed;
+  } catch {
+    corruptKeys.add(key);
     return memory.get(key) ?? fallback;
   }
 }
@@ -32,6 +51,8 @@ export function saveLocal(key, value) {
     const text = JSON.stringify(value);
     if (host) host.save(key, text);
     else globalThis.localStorage.setItem(`tubecam.${key}`, text);
+    storageFallback = false;
+    corruptKeys.delete(key);
     return true;
   } catch {
     storageFallback = true;

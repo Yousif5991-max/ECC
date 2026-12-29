@@ -20,6 +20,9 @@ function ruleFor(kind, units, step) {
   if (kind === 'angle') return plain('\u00b0', 1, 0.5);
   if (kind === 'count') return plain('', 0, 1);
   if (kind === 'seconds') return plain('s', 1, 0.1);
+  if (kind === 'pct') return plain('%', 0, 5);
+  if (kind === 'bar') return plain('bar', 1, 0.2);
+  if (kind === 'mmRaw') return plain('mm', 2, 0.25);
   if (kind === 'turnRate') return plain('\u00b0/min', 0, 180);
   if (kind === 'rate') return inch ? { factor: 1 / 25.4, unit: 'in/min', digits: 0, by: 5 } : plain('mm/min', 0, 100);
   if (!inch) return plain('mm', lengthDigits(units), 1);

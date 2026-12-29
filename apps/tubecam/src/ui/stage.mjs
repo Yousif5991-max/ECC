@@ -15,8 +15,8 @@ import { stageNotes } from './notes.mjs';
 import { Toast } from './toast.mjs';
 
 const MODES = { simulate: 'sim', gcode: 'paths' };
-/** Pixels covered by the part name and the view buttons, which leave when space is short. */
-const clearFor = height => (height > 240 ? { top: 58, bottom: 62 } : { top: 44, bottom: 48 });
+/** Pixels covered by the part name and the view buttons, which tighten when space is short. */
+const clearFor = height => (height > 240 ? { top: 62, bottom: 64 } : { top: 58, bottom: 52 });
 const DEG = 180 / Math.PI;
 
 /** Where an opening ends up when it is dragged by (dx, ds) on the tube. */
@@ -56,7 +56,7 @@ function Checks({ state, store }) {
     <${Icon} name=${first.level} />${errors ? plural(errors, 'problem') : plural(open.length, 'warning')}</button>`;
 }
 
-export function Stage({ player }) {
+export function Stage({ player, viewApi }) {
   const [state, store] = useStore();
   const { plan, tab, editing, flat, proposed, refit } = state;
   const canvas = useRef(null);
@@ -65,9 +65,18 @@ export function Stage({ player }) {
   const latest = useRef(state);
   const drag = useRef(null);
   const [failed, setFailed] = useState(false);
+  const [contextLost, setContextLost] = useState(false);
   latest.current = state;
   const open = tab === 'cuts' ? editing : null;
   const marked = useMemo(() => (open ? [open] : proposed), [open, proposed]);
+
+  useEffect(() => {
+    const { bootNotice } = latest.current;
+    if (bootNotice) {
+      store.set({ bootNotice: null });
+      store.toast(bootNotice);
+    }
+  }, []);
 
   useEffect(() => {
     const onDrag = event => {
@@ -84,19 +93,34 @@ export function Stage({ player }) {
       else if (on === 'cuts') store.set({ editing: null });
     };
     const onFrame = v => render(html`<g>${stageNotes(v, latest.current)}</g>`, overlay.current);
+    const onContextLost = () => {
+      player.pause();
+      setContextLost(true);
+    };
+    const onContextRestored = () => {
+      setContextLost(false);
+    };
     try {
-      view.current = new TubeView(canvas.current, { onPick, onDrag, onFrame });
+      view.current = new TubeView(canvas.current, { onPick, onDrag, onFrame, onContextLost, onContextRestored });
     } catch {
       setFailed(true);
       return undefined;
     }
     const v = view.current;
+    if (viewApi) {
+      viewApi.current = {
+        setPlayback: pb => v.setPlayback(pb),
+        setCameraPreset: preset => v.setCameraPreset(preset),
+        fit: () => v.fit(),
+      };
+    }
     const watch = new ResizeObserver(([entry]) => v.resize(clearFor(entry.contentRect.height)));
     watch.observe(canvas.current.parentElement);
     const stop = player.subscribe((clock, jump) => v.setTime(clock.time, jump));
     return () => {
       watch.disconnect();
       stop();
+      if (viewApi) viewApi.current = {};
       v.dispose();
     };
   }, []);
@@ -123,6 +147,7 @@ export function Stage({ player }) {
     <canvas ref=${canvas} role="img" aria-label=${`3D view of ${state.job.name}. Every cut is also listed under Cuts.`} />
     <svg class="notes" ref=${overlay} aria-hidden="true" />
     ${failed && html`<p class="stage-message">This device could not start 3D graphics. Everything else still works.</p>`}
+    ${!failed && contextLost && html`<p class="stage-message" role="status">3D graphics were paused by the device. Restoring the view\u2026</p>`}
     <${Bar} state=${state} store=${store} />
     <div class="stage-tools">
       <${Segmented} label="View" value=${flat ? 'flat' : 'tube'} onChange=${v => store.set({ flat: v === 'flat' })}

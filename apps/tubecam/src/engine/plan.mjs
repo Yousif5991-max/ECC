@@ -1,9 +1,9 @@
-/** Job and machine in, everything the screens and the G-code need out. */
+/** Job and machine in, everything the screens and Starfire G-code need out. */
 
 import { createProfile, validateTube } from './profile.mjs';
 import { buildCuts } from './toolpath.mjs';
 import { buildSteps } from './program.mjs';
-import { writeGcode } from './gcode.mjs';
+import { writeGcode, emitSafeGcode } from './gcode.mjs';
 import { runChecks } from './checks.mjs';
 import { MATERIALS, resolveProcess } from './materials.mjs';
 
@@ -16,7 +16,7 @@ export function createPlan(job, machine, formatLength = v => `${v} mm`) {
     throw new RangeError(`Unknown material: ${job.tube.material}`);
   }
   const profile = createProfile(job.tube);
-  const process = resolveProcess(job);
+  const process = resolveProcess(job, machine);
   const { ends, cuts } = buildCuts(job, machine, process, profile);
   const { steps, duration } = buildSteps(cuts, machine, process, profile);
   const plan = { job, machine, process, profile, ends, cuts, steps, duration };
@@ -33,4 +33,5 @@ export function createPlan(job, machine, formatLength = v => `${v} mm`) {
   };
 }
 
-export const programFor = plan => writeGcode(plan);
+export const programFor = (plan, options) => writeGcode(plan, options);
+export { emitSafeGcode };

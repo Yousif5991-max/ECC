@@ -4,7 +4,7 @@
  */
 
 import { build } from 'esbuild';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { cp, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -21,6 +21,7 @@ async function bundle(entry) {
     format: 'iife',
     target: ['chrome111'],
     loader: { '.woff2': 'dataurl' },
+    external: ['occt-import-js'],
     legalComments: 'none',
     logLevel: 'warning',
   });
@@ -42,4 +43,10 @@ if (process.argv.includes('--preview')) {
 for (const [name, html] of Object.entries(outputs)) {
   await writeFile(join(root, 'dist', name), html);
   console.log(`dist/${name}  ${(html.length / 1024).toFixed(0)} KB`);
+}
+if (process.argv.includes('--with-occt')) {
+  const occtSrc = join(root, 'node_modules', 'occt-import-js', 'dist');
+  const occtDst = join(root, 'dist', 'occt');
+  await cp(occtSrc, occtDst, { recursive: true });
+  console.log('dist/occt/  (OpenCascade WASM kernel copied)');
 }

@@ -95,6 +95,7 @@ function Screen({ player }) {
   const [{ tab, sheet: size, dialog, theme, plan }, store] = useStore();
   const session = useMemo(() => createSession(store), [store]);
   const root = useRef(null);
+  const viewApi = useRef({});
   const sheet = useRef(null);
   const Panel = PANELS[tab];
   useFieldInView(root, sheet);
@@ -107,10 +108,10 @@ function Screen({ player }) {
 
   return html`<div class="app" ref=${root} data-theme=${theme}>
     <div class="shell" inert=${Boolean(dialog)}>
-      <${Stage} player=${player} />
+      <${Stage} player=${player} viewApi=${viewApi} />
       <section class="sheet" ref=${sheet} data-size=${tab === 'simulate' ? 'fit' : size} aria-label=${TABS.find(([key]) => key === tab)[1]}>
         ${tab !== 'simulate' && html`<${Grip} sheet=${sheet} />`}
-        <${Panel} player=${player} session=${session} />
+        <${Panel} player=${player} session=${session} viewApi=${viewApi} />
       </section>
       <nav class="tabs" aria-label="Steps">
         ${TABS.map(([key, label]) => html`<button type="button" key=${key} aria-current=${key === tab ? 'page' : undefined} onClick=${() => store.go(key)}>
