@@ -151,3 +151,25 @@ export function estimateQuote(plan, rates = DEFAULT_QUOTE_RATES) {
     total: Math.round(total),
   };
 }
+
+/** Formats 1D bar-nesting output as an Excel-ready CSV cut list for suppliers & shop floors. */
+export function buildCutListCsv(nests, stockLength = DEFAULT_STOCK_LENGTH_MM) {
+  const esc = v => {
+    const s = String(v ?? '');
+    return /[",\r\n]/.test(s) ? `"${s.replaceAll('"', '""')}"` : s;
+  };
+  const rows = [['Profile', 'Material', 'Bar #', 'Stock (mm)', 'Part', 'Length (mm)', 'Common-Line', 'Bar Remnant (mm)', 'Bar Util %']];
+  for (const g of nests ?? []) {
+    const t = g.tube;
+    const prof = t.shape === 'round'
+      ? `OD ${t.od} x ${t.wall}`
+      : (t.shape === 'square' ? `${t.width} x ${t.width} x ${t.wall}` : `${t.width} x ${t.height} x ${t.wall}`);
+    for (const b of g.bars ?? []) {
+      const util = b.stockLength > 0 ? Math.round((b.used / b.stockLength) * 1000) / 10 : 0;
+      for (const pt of b.parts ?? []) {
+        rows.push([prof, t.material || 'mild', b.index, b.stockLength || stockLength, pt.name, pt.length, pt.commonLine ? 'Yes' : 'No', b.remnant, util]);
+      }
+    }
+  }
+  return `${rows.map(r => r.map(esc).join(',')).join('\n')}\n`;
+}

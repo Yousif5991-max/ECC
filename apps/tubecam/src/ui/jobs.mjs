@@ -2,8 +2,9 @@
 
 import { useId, useMemo, useRef, useState } from 'preact/hooks';
 import { importCadFileAsync } from '../engine/cad-import.mjs';
-import { estimateQuote, nestJobs } from '../engine/nesting.mjs';
+import { buildCutListCsv, estimateQuote, nestJobs } from '../engine/nesting.mjs';
 import { bare, tubeSummary } from '../state/format.mjs';
+import { isInstalled, saveFile } from '../state/host.mjs';
 import { IconButton, Notice, NumberField } from './controls.mjs';
 import { html, useStore } from './h.mjs';
 import { Icon } from './icons.mjs';
@@ -84,5 +85,13 @@ export function Jobs() {
       <div><dt>${quote.gas} gas</dt><dd>${quote.gasLiters} L</dd></div>
       <div><dt>Est. quote</dt><dd>${quote.total} ${quote.currency}</dd></div>
     </dl>
-    <p class="hint">Indicative estimate (incl. setup, margin &amp; VAT) using ai-manufacturing-tools assumptions. Confirm rates before quoting.</p>`;
+    <p class="hint">Indicative estimate (incl. setup, margin &amp; VAT 14% EGP). Confirm local steel &amp; gas rates before quoting.</p>
+    <div class="actions" style="margin-top:8px">
+      <button type="button" class="button" onClick=${async () => {
+        const name = 'tubecam-cut-list.csv';
+        const res = await saveFile(name, buildCutListCsv(nests, stockLen));
+        const where = isInstalled ? ' in Downloads/TubeCAM' : '';
+        store.toast(res === 'saved' ? `Saved ${name}${where}` : 'Preview can\u2019t save files.');
+      }}><${Icon} name="save" />Export cut list (CSV)</button>
+    </div>`;
 }

@@ -47,12 +47,12 @@ export function buildSetupSheet(plan, gcodeText = '') {
     ...made.map(c => `  #${c.order}  ${c.kind === 'end' ? `${c.source} end (${c.type})` : `${c.type} @ X${Math.round(c.x ?? 0)} mm`}`),
     '------------------------------------------------------------',
     'PRE-CUT SAFETY CHECKLIST (SIGN OFF BEFORE FIRING LASER):',
-    '  [ ] Verify tube material, wall thickness, and straightness',
-    '  [ ] Verify G54 X0 / Y0 / A0 / B0 and chuck clamp pressure',
-    '  [ ] Verify nozzle diameter, centering, ceramic ring & lens',
-    '  [ ] Verify assist gas type, bottle pressure, and flow',
-    '  [ ] Run SINGLE-BLOCK DRY RUN with laser OFF first',
-    '  [ ] Confirm program checksum matches .cnc file header',
+    '  [ ] Verify tube material, wall thickness, and straightness / تأكد من الخامة والسمك واستقامة الماسورة',
+    '  [ ] Verify G54 X0 / Y0 / A0 / B0 and chuck clamp pressure / تأكد من صفر G54 وضغط الظرف',
+    '  [ ] Verify nozzle diameter, centering, ceramic ring & lens / تأكد من الفونية والسيراميك والعدسة',
+    '  [ ] Verify assist gas type, bottle pressure, and flow / تأكد من نوع الغاز والضغط',
+    '  [ ] Run SINGLE-BLOCK DRY RUN with laser OFF first / تشغيل تجريبي بلوك ببلوك بدون ليزر أولا',
+    '  [ ] Confirm program checksum matches .cnc file header / تأكد من تطابق رقم التحقق مع ملف CNC',
     '============================================================',
   ];
   return `${lines.join('\n')}\n`;
