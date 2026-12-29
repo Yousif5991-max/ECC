@@ -56,7 +56,7 @@ function Checks({ state, store }) {
     <${Icon} name=${first.level} />${errors ? plural(errors, 'problem') : plural(open.length, 'warning')}</button>`;
 }
 
-export function Stage({ player }) {
+export function Stage({ player, viewApi }) {
   const [state, store] = useStore();
   const { plan, tab, editing, flat, proposed, refit } = state;
   const canvas = useRef(null);
@@ -107,12 +107,20 @@ export function Stage({ player }) {
       return undefined;
     }
     const v = view.current;
+    if (viewApi) {
+      viewApi.current = {
+        setPlayback: pb => v.setPlayback(pb),
+        setCameraPreset: preset => v.setCameraPreset(preset),
+        fit: () => v.fit(),
+      };
+    }
     const watch = new ResizeObserver(([entry]) => v.resize(clearFor(entry.contentRect.height)));
     watch.observe(canvas.current.parentElement);
     const stop = player.subscribe((clock, jump) => v.setTime(clock.time, jump));
     return () => {
       watch.disconnect();
       stop();
+      if (viewApi) viewApi.current = {};
       v.dispose();
     };
   }, []);

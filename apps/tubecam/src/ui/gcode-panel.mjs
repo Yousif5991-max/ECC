@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { emitSafeGcode, programFor } from '../engine/plan.mjs';
+import { buildSetupSheet } from '../engine/quality.mjs';
 import { GcodeSafetyError } from '../engine/safety.mjs';
 import { clock, length, plural } from '../state/format.mjs';
 import { copyText, isInstalled, saveFile } from '../state/host.mjs';
@@ -114,6 +115,13 @@ export function GcodePanel() {
     if (!code) return;
     store.toast(await copyText(code) ? 'G-code copied' : 'Copying is blocked here.');
   };
+  const saveSetup = async () => {
+    const code = safeText();
+    if (!code) return;
+    const sheetName = fileName(plan.job, 'txt').replace(/\.txt$/, '-setup.txt');
+    const result = await saveFile(sheetName, buildSetupSheet(plan, code));
+    store.toast(result === 'saved' ? `Saved ${sheetName}` : 'Preview can\u2019t save files.');
+  };
 
   return html`<div class="panel gcode">
     <dl class="stats">
@@ -134,6 +142,7 @@ export function GcodePanel() {
     ${errorCount > 0 && html`<p class="hint">Fix ${plural(errorCount, 'problem')} before sending this to the Starfire controller.</p>`}
     <div class="actions">
       <button type="button" class="button" disabled=${blocked} onClick=${copy}><${Icon} name="copy" />Copy</button>
+      <button type="button" class="button" disabled=${blocked} onClick=${saveSetup}>Setup sheet</button>
       <button type="button" class="button primary" disabled=${blocked} onClick=${save}><${Icon} name="save" />Save .cnc</button>
     </div>
   </div>`;

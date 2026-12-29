@@ -11,6 +11,7 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { surfaceTable, placeOnSurface, wrapS } from '../engine/profile.mjs';
 import { buildTubeMesh, buildSlugMesh } from '../engine/mesh.mjs';
 import { sampleSteps } from '../engine/program.mjs';
+import { samplePlayback } from '../engine/playback.mjs';
 import { applyFinish, cutMaterial, innerMaterial, MAX_DYE, outerMaterial, studioLight } from './steel.mjs';
 import { SurfaceLines, SurfaceMesh, toSegments } from './surface.mjs';
 import { createTorch } from './torch.mjs';
@@ -120,6 +121,18 @@ export class TubeView {
       this.scene.add(this.torch);
       this.chuck = this.#buildChuck();
       this.rotor.add(this.chuck);
+      this.keepOutRing = new Mesh(
+        new CylinderGeometry(1, 1, 1, 48, 1, true),
+        new MeshBasicMaterial({ color: 0xd93829, transparent: true, opacity: 0.16, depthWrite: false, side: 2 }),
+      );
+      this.keepOutRing.rotation.z = Math.PI / 2;
+      this.keepOutRing.visible = false;
+      this.scene.add(this.keepOutRing);
+      this.rapidLines = new SurfaceLines({ color: 0x3b82f6, width: 1.4, lift: 6, opacity: 0.55 });
+      this.rapidLines.visible = false;
+      this.rotor.add(this.rapidLines);
+      this.playback = null;
+      this.cameraPreset = 'overview';
       this.mate = new Mesh(new CylinderGeometry(1, 1, 1, 72, 1, true), new MeshStandardMaterial({
         color: 0x5f7069, metalness: 0.1, roughness: 0.8, transparent: true, opacity: 0.2, depthWrite: false,
       }));
@@ -237,6 +250,13 @@ export class TubeView {
       jaw.scale.set(32, height * 0.8, height * 0.55);
       jaw.position.set(grip, height * 1.4, 0);
     }
+    const keepOut = plan.machine.chuckKeepOut ?? 0;
+    this.keepOutRing.userData.visible = keepOut > 0;
+    if (keepOut > 0) {
+      const rRing = height * 1.18;
+      this.keepOutRing.scale.set(rRing, keepOut, rRing);
+      this.keepOutRing.position.x = side * (this.middle - keepOut / 2);
+    }
 
     this.setLook(this.look, true);
     if (refit || resized) this.fit(!first);
@@ -261,6 +281,8 @@ export class TubeView {
       const sim = mode === 'sim';
       this.torch.visible = sim;
       this.chuck.visible = sim && this.unroll < 0.01;
+      this.keepOutRing.visible = sim && this.unroll < 0.01 && Boolean(this.keepOutRing.userData.visible);
+      this.rapidLines.visible = sim && this.rapidLines.segments.length > 0;
       this.remnant.group.visible = sim && this.remnant.group.visible;
       for (const line of this.simLines) line.visible = sim && line.visible;
       this.paths.visible = mode === 'paths' && this.paths.segments.length > 0;
@@ -390,11 +412,53 @@ export class TubeView {
     }
   }
 
+  setPlayback(playback) {
+    this.playback = playback;
+    if (!this.plan || !playback?.rapidSegments?.length) {
+      this.rapidLines?.setSegments?.([]);
+      if (this.rapidLines) this.rapidLines.visible = false;
+      return;
+    }
+    this.rapidLines.setSegments(playback.rapidSegments.map(s => ({
+      s0: wrapS(this.plan.profile, s.s0), x0: s.x0, s1: wrapS(this.plan.profile, s.s1), x1: s.x1, i: 0, f: 0.5,
+    })));
+    this.rapidLines.place(this.table, this.middle);
+    this.rapidLines.visible = this.look.mode === 'sim';
+    this.#invalidate();
+  }
+
+  setCameraPreset(preset) {
+    this.cameraPreset = preset || 'overview';
+    if (!this.plan || !this.width) return;
+    const { job, profile, machine } = this.plan;
+    if (this.cameraPreset === 'overview') {
+      this.fit(true);
+      return;
+    }
+    if (this.cameraPreset === 'end') {
+      this.#go({ dir: new Vector3(1, 0.25, 0.12).normalize(), target: new Vector3(job.tube.length * 0.4, 0, 0), distance: profile.maxRadius * 8.5, unroll: 0 });
+      return;
+    }
+    if (this.cameraPreset === 'chuck') {
+      const side = machine.chuck === 'right' ? 1 : -1;
+      this.#go({
+        dir: new Vector3(-side * 0.45, 0.42, 0.78).normalize(),
+        target: new Vector3(side * (this.middle * 0.85), 0, 0),
+        distance: profile.maxRadius * 7.5 + (machine.chuckKeepOut ?? 0) * 1.4,
+        unroll: 0,
+      });
+      return;
+    }
+    this.setTime(this.time, true);
+  }
+
   setTime(time, jump = false) {
     this.time = time;
     if (this.look.mode !== 'sim' || !this.plan) return;
     const { steps, profile, cuts } = this.plan;
-    const at = sampleSteps(steps, time);
+    const at = this.playback?.frames?.length
+      ? samplePlayback(this.playback, time)
+      : sampleSteps(steps, time);
     if (!at) {
       this.#simulatedMesh(new Set());
       return;
@@ -439,7 +503,17 @@ export class TubeView {
       -(spot.y + (at.y ?? 0)) * this.unroll - (at.y ?? 0) * rolled,
     );
     const flicker = 0.75 + 0.25 * Math.sin(time * 190) * Math.sin(time * 73);
-    this.torch.setState({ h: at.level + at.h - under, laser: at.laser ?? at.torch, b: at.b ?? 0, flicker });
+    const hasCollision = Boolean(at.collision);
+    this.torch.setState({ h: at.level + at.h - under, laser: at.laser ?? at.torch, b: at.b ?? 0, flicker, collision: hasCollision });
+    if (this.keepOutRing) this.keepOutRing.material.opacity = hasCollision ? 0.42 : 0.16;
+    if ((this.cameraPreset === 'follow' || this.cameraPreset === 'macro') && !this.tween) {
+      const targetX = at.x - this.middle;
+      const targetY = under * rolled + spot.z * this.unroll;
+      this.controls.target.set(targetX, targetY, 0);
+      const dist = this.cameraPreset === 'macro' ? profile.maxRadius * 2.8 : profile.maxRadius * 6.5;
+      this.camera.position.set(targetX + dist * 0.42, targetY + dist * 0.48, dist * 0.85);
+      this.camera.lookAt(this.controls.target);
+    }
     this.#invalidate();
   }
 

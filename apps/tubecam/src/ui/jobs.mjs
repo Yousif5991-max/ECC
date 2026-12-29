@@ -1,15 +1,46 @@
-/** The list of parts: open, name, copy, start and delete. */
+/** Parts list, STEP/IGES CAD import, 1D stock-bar nesting, and indicative quoting. */
 
-import { useId } from 'preact/hooks';
+import { useId, useMemo, useRef, useState } from 'preact/hooks';
+import { importCadFile } from '../engine/cad-import.mjs';
+import { estimateQuote, nestJobs } from '../engine/nesting.mjs';
 import { bare, tubeSummary } from '../state/format.mjs';
-import { IconButton } from './controls.mjs';
+import { IconButton, Notice, NumberField } from './controls.mjs';
 import { html, useStore } from './h.mjs';
 import { Icon } from './icons.mjs';
 
 export function Jobs() {
-  const [{ job, jobs, machine }, store] = useStore();
+  const [{ job, jobs, plan, machine }, store] = useStore();
   const { units } = machine;
   const id = useId();
+  const fileRef = useRef(null);
+  const [importMsg, setImportMsg] = useState(null);
+  const [stockLen, setStockLen] = useState(6000);
+
+  const nests = useMemo(
+    () => nestJobs(jobs, { stockLength: stockLen, chuckAllowance: Math.max(80, machine.chuckKeepOut ?? 0) }),
+    [jobs, stockLen, machine.chuckKeepOut],
+  );
+  const quote = useMemo(() => estimateQuote(plan), [plan]);
+
+  const handleFile = async e => {
+    const file = e.currentTarget.files?.[0];
+    e.currentTarget.value = '';
+    if (!file) return;
+    const text = await file.text();
+    const res = importCadFile(file.name, text);
+    if (!res.ok) {
+      setImportMsg({ level: 'error', text: res.error });
+      return;
+    }
+    const existing = store.get().jobs;
+    store.set({ jobs: [res.job, ...existing] });
+    store.openJob(res.job.id);
+    setImportMsg({
+      level: 'warn',
+      text: `Imported ${res.format.toUpperCase()}: ${tubeSummary(res.job.tube, units)} × ${bare(res.job.tube.length, units)} ${units}, ${res.detectedHoles} holes. ${res.warnings[0] ?? ''}`,
+    });
+  };
+
   return html`
     <div class="field">
       <label for=${id}>Name of this part</label>
@@ -20,7 +51,12 @@ export function Jobs() {
       <button type="button" class="button" onClick=${() => store.copyJob()}><${Icon} name="copy" />Duplicate</button>
       <button type="button" class="button primary" onClick=${() => store.newJob()}><${Icon} name="plus" />New part</button>
     </div>
-    <h3>All parts</h3>
+    <div class="actions" style="margin-top:8px">
+      <input type="file" ref=${fileRef} accept=".step,.stp,.iges,.igs,.sldprt,.sldasm" hidden onChange=${handleFile} />
+      <button type="button" class="button" onClick=${() => fileRef.current?.click()}><${Icon} name="save" />Import STEP / IGES</button>
+    </div>
+    ${importMsg && html`<${Notice} level=${importMsg.level}>${importMsg.text}</${Notice}>`}
+    <h3>All parts (${jobs.length})</h3>
     <ul class="jobs">
       ${jobs.map(j => html`<li key=${j.id} aria-current=${j.id === job.id ? 'true' : undefined}>
         <button type="button" onClick=${() => store.openJob(j.id)}>
@@ -28,5 +64,24 @@ export function Jobs() {
         </button>
         ${j.id !== job.id && html`<${IconButton} icon="trash" label=${`Delete ${j.name}`} onClick=${() => store.removeJob(j.id)} />`}
       </li>`)}
-    </ul>`;
+    </ul>
+    <h3>Bar nesting &amp; quote</h3>
+    <${NumberField} label="Stock bar length" value=${stockLen} min=${500} max=${12000} step=${500} onChange=${setStockLen} />
+    ${nests.map(g => html`<div key=${g.key} style="margin:8px 0">
+      <p class="hint"><strong>${tubeSummary(g.tube, units)}</strong> (${g.tube.material}) — ${g.barCount} bar${g.barCount === 1 ? '' : 's'}, <strong>${g.utilizationPct}%</strong> used${g.savedGapsMm > 0 ? ` · ${g.savedGapsMm} mm saved (common-line)` : ''}</p>
+      ${g.bars.map(b => html`<div key=${b.index}>
+        <div class="nest-bar" aria-label=${`Bar ${b.index}: ${b.parts.length} parts, remnant ${b.remnant} mm`}>
+          ${b.parts.map((pt, i) => html`<span class="nest-seg" key=${i} style=${`width:${(pt.length / b.stockLength) * 100}%`} title=${`${pt.name} (${pt.length} mm)`} />`)}
+          <span class="nest-seg remnant" style=${`flex:1`} />
+        </div>
+        <small class="hint">Bar ${b.index}: ${b.parts.length} part${b.parts.length === 1 ? '' : 's'} · remnant ${bare(b.remnant, units)} ${units}</small>
+      </div>`)}
+      ${g.oversized.length > 0 && html`<${Notice} level="error">${g.oversized.length} part(s) exceed usable stock length.</${Notice}>`}
+    </div>`)}
+    <dl class="derived">
+      <div><dt>Part weight</dt><dd>${quote.weightKg} kg</dd></div>
+      <div><dt>${quote.gas} gas</dt><dd>${quote.gasLiters} L</dd></div>
+      <div><dt>Est. quote</dt><dd>${quote.total} ${quote.currency}</dd></div>
+    </dl>
+    <p class="hint">Indicative estimate (incl. setup, margin &amp; VAT) using ai-manufacturing-tools assumptions. Confirm rates before quoting.</p>`;
 }
