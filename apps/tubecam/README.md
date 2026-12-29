@@ -18,7 +18,7 @@ Open `dist/preview.html`. It is a single file that works offline. Wide windows c
 - Round, square and rectangular tube in mild steel, stainless or aluminium.
 - End cuts: straight, miter at any angle up to 75 degrees, or a saddle that fits another tube.
 - Openings: round, slot, rectangle, polygon and branch holes, repeated along or around the tube.
-- Requests in plain words. Common ones are read on the device; the rest go to Claude with your own API key. Every change is shown on the tube before it is applied.
+- Requests in plain words. Common ones are read on the device; the rest go to Claude with your own API key. Requests time out after 30 seconds, and you can stop them at any time. Every change is shown on the tube before it is applied.
 - A simulation of touch-off, pierce, cut and lift that plays the same steps the G-code is written from.
 - G-code for GRBL 1.1, grblHAL and FluidNC, LinuxCNC with QtPlasmaC, and Mach3 or Mach4.
 
