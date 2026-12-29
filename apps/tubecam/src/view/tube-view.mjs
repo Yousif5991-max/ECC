@@ -15,6 +15,7 @@ import { samplePlayback } from '../engine/playback.mjs';
 import { applyFinish, cutMaterial, innerMaterial, MAX_DYE, outerMaterial, studioLight } from './steel.mjs';
 import { SurfaceLines, SurfaceMesh, toSegments } from './surface.mjs';
 import { createTorch } from './torch.mjs';
+import { TWIN_SLOT_MAP, createTwinMeshObject, parseStlBuffer } from './twin-loader.mjs';
 
 const RAD = Math.PI / 180;
 const STOCK = 16;
@@ -81,6 +82,7 @@ export class TubeView {
     this.disposed = false;
     this.contextLost = false;
     this.queued = 0;
+    for (const slot of [...(this.twinMeshes?.keys?.() ?? [])]) this.clearTwinMesh(slot);
     this.simLines = [];
     this.falling = [];
 
@@ -135,6 +137,7 @@ export class TubeView {
       this.rotor.add(this.rapidLines);
       this.playback = null;
       this.cameraPreset = 'overview';
+      this.twinMeshes = new Map();
       this.mate = new Mesh(new CylinderGeometry(1, 1, 1, 72, 1, true), new MeshStandardMaterial({
         color: 0x5f7069, metalness: 0.1, roughness: 0.8, transparent: true, opacity: 0.2, depthWrite: false,
       }));
@@ -383,6 +386,7 @@ export class TubeView {
     }
     this.#clearFalling();
     const { steps, cuts, profile, process } = this.plan;
+    for (const slot of [...(this.twinMeshes?.keys?.() ?? [])]) this.clearTwinMesh(slot);
     this.simLines = [];
     for (const cut of good) {
       const op = cuts.indexOf(cut);
@@ -931,6 +935,38 @@ export class TubeView {
     this.handlers.onFrame?.(this);
   }
 
+  /** Loads a real `.stl` CAD mesh into a machine digital-twin slot (memory-safe, replaces prior). */
+  setTwinMesh(slot, arrayBuffer, name = slot) {
+    const spec = TWIN_SLOT_MAP[slot];
+    if (!spec) throw new Error(`Unknown digital-twin slot: ${slot}`);
+    this.clearTwinMesh(slot);
+    const parsed = parseStlBuffer(arrayBuffer);
+    const mesh = createTwinMeshObject(slot, parsed, name);
+    const parent = spec.rotates ? this.rotor : this.scene;
+    parent.add(mesh);
+    this.twinMeshes.set(slot, { mesh, parent, meta: { slot, name, triangles: parsed.triangles, min: parsed.min, max: parsed.max, size: parsed.size } });
+    if (slot === 'frontChuck' && this.chuck) this.chuck.visible = false;
+    this.#invalidate();
+    return this.twinMeshes.get(slot).meta;
+  }
+
+  /** Removes and disposes any loaded STL mesh from a machine digital-twin slot. */
+  clearTwinMesh(slot) {
+    const entry = this.twinMeshes.get(slot);
+    if (!entry) return;
+    entry.parent.remove(entry.mesh);
+    entry.mesh.geometry?.dispose?.();
+    entry.mesh.material?.dispose?.();
+    this.twinMeshes.delete(slot);
+    if (slot === 'frontChuck' && this.chuck) this.chuck.visible = true;
+    this.#invalidate();
+  }
+
+  /** Summary metadata for all currently loaded digital-twin STL meshes. */
+  getTwinMeshSummary() {
+    return Object.fromEntries([...this.twinMeshes.entries()].map(([slot, entry]) => [slot, entry.meta]));
+  }
+
   dispose() {
     if (this.disposed) return;
     this.disposed = true;
@@ -987,6 +1023,7 @@ export class TubeView {
       this.rotor?.remove?.(line);
       line?.dispose?.();
     }
+    for (const slot of [...(this.twinMeshes?.keys?.() ?? [])]) this.clearTwinMesh(slot);
     this.simLines = [];
     this.#clearFalling();
     this.renderer?.dispose?.();
