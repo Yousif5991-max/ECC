@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { createPlan, emitSafeGcode, programFor } from '../src/engine/plan.mjs';
-import { CONTROLLERS, writeGcode } from '../src/engine/gcode.mjs';
+import { CONTROLLERS } from '../src/engine/gcode.mjs';
 import { defaultJob, defaultMachine, newEnd, newOpening } from '../src/engine/defaults.mjs';
 import {
   GcodeSafetyError,

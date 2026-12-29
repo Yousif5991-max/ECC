@@ -117,7 +117,10 @@ test('challenger: Starfire 5-axis handles 10mm and 600mm extremes across units, 
     const out = emitSafeGcode(createPlan(job, machine));
     assert.equal(out.validation.ok, true);
     assert.equal(out.extension, 'cnc');
-    assert.ok(!out.lines.some(l => /[\r\n\x00-\x1f\x7f-\uffff]/.test(l.text)));
+    assert.ok(!out.lines.some(l => [...l.text].some(ch => {
+      const c = ch.charCodeAt(0);
+      return c < 0x20 || c > 0x7e;
+    })));
   }
 });
 

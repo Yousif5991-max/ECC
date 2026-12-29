@@ -10,6 +10,7 @@ import { programFor } from '../engine/plan.mjs';
 import { clock, endName, openingName, toShown } from '../state/format.mjs';
 import { SPEEDS } from '../state/player.mjs';
 import { IconButton, Notice, Segmented } from './controls.mjs';
+import { Icon } from './icons.mjs';
 import { html, useStore } from './h.mjs';
 
 const DOING = {
@@ -144,10 +145,10 @@ export function SimulatePanel({ player, viewApi }) {
     <div class="sim-presets"><${Segmented} label="Camera" value=${preset} onChange=${pickPreset} options=${PRESETS.map(([value, label]) => ({ value, label }))} /></div>
     <div class="transport sim-transport">
       <${IconButton} icon="restart" label="Back to the start" onClick=${() => { player.pause(); player.seek(0); }} />
-      <button type="button" class="button step-btn" aria-label="Previous G-code block" onClick=${() => step(-1)}>◀</button>
+      <button type="button" class="button step-btn" aria-label="Previous G-code block" onClick=${() => step(-1)}><${Icon} name="back" /></button>
       <button type="button" class="button primary" onClick=${() => (playing ? player.pause() : player.play())}>
         ${playing ? 'Pause' : done ? 'Play again' : 'Play'}</button>
-      <button type="button" class="button step-btn" aria-label="Next G-code block" onClick=${() => step(1)}>▶</button>
+      <button type="button" class="button step-btn" aria-label="Next G-code block" onClick=${() => step(1)}><${Icon} name="next" /></button>
       <${Segmented} label="Speed" value=${speed} onChange=${player.setSpeed} options=${SPEEDS.map(v => ({ value: v, label: `${v}\u00d7` }))} />
     </div>
   </div>`;

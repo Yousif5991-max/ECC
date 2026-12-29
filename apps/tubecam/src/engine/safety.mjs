@@ -20,7 +20,13 @@ import { processLimit } from './limits.mjs';
 import { ASSIST_GASES } from './materials.mjs';
 
 const RAD = Math.PI / 180;
-const CONTROL_CHAR_RE = /[\x00-\x1f\x7f-\uffff]/;
+const hasControlOrNonAscii = value => {
+  for (let i = 0; i < value.length; i++) {
+    const code = value.charCodeAt(i);
+    if (code < 0x20 || code > 0x7e) return true;
+  }
+  return false;
+};
 const FORBIDDEN_MCODE_CHAR_RE = /[;()]/;
 const SAFE_MCODE_RE = /^M(?!0?2\b|30\b)\d+(?:\s+(?:\$\d+|[PQRS]-?\d+(?:\.\d+)?))*$/i;
 const NON_ASCII_RE = /[^\x20-\x7e]/;
@@ -74,7 +80,7 @@ export function resolveLaserCodes(machine) {
       continue;
     }
     if (typeof value === 'string') {
-      if (CONTROL_CHAR_RE.test(value)) {
+      if (hasControlOrNonAscii(value)) {
         errors.push(err('control-char-in-mcode', 'machine', `Machine ${field} contains invalid control or non-ASCII characters.`));
         continue;
       }
