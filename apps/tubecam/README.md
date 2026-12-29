@@ -1,8 +1,12 @@
-# TubeCAM
+# TubeCAM (Starfire 5-Axis Fiber Laser)
 
-Design tube parts in 3D and write the G-code for a 3-axis tube cutter: X along the tube, a rotary axis, and a floating plasma head.
+Design tube parts in 3D and export validated EIA G-code (`.cnc`) for a **5-axis fiber-laser tube cutter** controlled by **Starfire CNC** (`SF-2100C` / `SF-2100S` / `SF-2200S` / `SF-2300S`):
 
-Status: the interface is ready for review. There is no APK yet; the Android shell comes after the interface is approved.
+- **X** along the tube
+- **Y** lateral offset across the centerline (`Y0.000` on center)
+- **Z** capacitive nozzle standoff height above the tube surface
+- **A / C** fixed rotary chuck angle (degrees or surface distance at max radius)
+- **B** bevel-head tilt angle (`B0.000` vertical, configurable `±bevelLimit`, default `±45°`)
 
 ## Try it
 
@@ -11,29 +15,25 @@ npm install
 node build.mjs --preview
 ```
 
-Open `dist/preview.html`. It is a single file that works offline. Wide windows can switch between phone and tablet sizes.
+Open `dist/preview.html`. It is a single file that works offline.
 
 ## What it does
 
-- Round, square and rectangular tube in mild steel, stainless or aluminium.
-- End cuts: straight, miter at any angle up to 75 degrees, or a saddle that fits another tube.
-- Openings: round, slot, rectangle, polygon and branch holes, repeated along or around the tube.
-- Requests in plain words. Common ones are read on the device; the rest go to Claude with your own API key. Every change is shown on the tube before it is applied.
-- A simulation of touch-off, pierce, cut and lift that plays the same steps the G-code is written from.
-- G-code for GRBL 1.1, grblHAL and FluidNC, LinuxCNC with QtPlasmaC, and Mach3 or Mach4.
-
-The torch stays upright, so an angle is cut by moving along and turning the tube together. On square and rectangular tube the edges lean near the corners, and the app says by how much.
-
-Feed, kerf and pierce delay start from published 45 A air plasma figures and are estimates between them. Check them against your torch's cut chart, and dry run every new program with the torch off.
+- Round, square, and rectangular tube in mild steel (`O2`), stainless steel (`N2`), or aluminium (`N2`).
+- Verified **1–6 kW IPG/Raycus** fiber-laser starting tables (feed, kerf, pierce delay, assist gas, laser power %, gas pressure bar, focus mm).
+- End cuts: straight, miter (up to 75°), or saddle. Openings: round, slot, rectangle, polygon, and branch holes.
+- **Vertical (`B0`)** or **Miter bevel (`B`)** 5-axis modes with deterministic chuck-clearance tilt envelope validation.
+- **Pre-export Starfire safety validator & 5-axis dry-run interpreter:** blocks export on out-of-bounds travel, bevel/rotary limits, chuck keep-out (including tilted nozzle reach), unpaired laser/height-follower/assist-gas M-codes, rapid moves while laser is on or head is tilted (`B ≠ 0` / `Y ≠ 0`), missing `G40`/`G90`/units, invalid feed/kerf/power/gas, or non-ASCII/NaN output.
+- Confirm every program against your machine's cut chart, nozzle, gas pressure, and focus, and dry-run with the laser OFF before cutting.
 
 ## Code
 
 | Folder | Holds |
 | --- | --- |
-| `src/engine` | Geometry, toolpaths, checks and G-code. No screen code, covered by tests. |
-| `src/view` | The 3D view |
-| `src/assistant` | The on-device reader, the Claude client, and the operations both produce |
-| `src/state` | The current part, undo, saving, and what the device provides |
-| `src/ui` | Screens and controls |
+| `src/engine` | Geometry, 5-axis toolpaths, cutting tables, checks, Starfire post-processor, and deterministic safety validator |
+| `src/view` | The 3D viewport and tilting fiber-laser head simulation |
+| `src/assistant` | On-device parser, Claude client, and validated operations |
+| `src/state` | App state, storage migration/sanitization, undo, and device host bridge |
+| `src/ui` | Screens, 5-axis DRO, Starfire settings, and controls |
 
-`npm test` runs the tests.
+`npm test` runs the test suite; `npm run build` produces `dist/index.html`.

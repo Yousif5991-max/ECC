@@ -1,9 +1,9 @@
-/** The stock: section, wall, length, material, and how fast to cut it. */
+/** The stock: section, wall, length, material, and 1–6 kW fiber-laser cutting parameters. */
 
 import { useEffect, useRef } from 'preact/hooks';
 import { COMMON_SIZES } from '../engine/defaults.mjs';
 import { processLimit, tubeLimit } from '../engine/limits.mjs';
-import { MATERIALS } from '../engine/materials.mjs';
+import { ASSIST_GASES, LASER_POWERS_KW, MATERIALS } from '../engine/materials.mjs';
 import { bare } from '../state/format.mjs';
 import { Choice, Notice, NumberField, Segmented } from './controls.mjs';
 import { html, useStore } from './h.mjs';
@@ -26,6 +26,7 @@ export function TubePanel() {
   }, [tube.shape]);
   const { units } = machine;
   const { process } = plan;
+  const kw = process.laserPowerKw ?? machine.laserPowerKw ?? 2;
   const field = (key, label, more = {}) => {
     const [min, max] = tubeLimit(tube, key);
     return html`<${NumberField} key=${key} label=${label} value=${tube[key]} min=${min} max=${max} onChange=${v => store.editTube({ [key]: v })} ...${more} />`;
@@ -39,7 +40,7 @@ export function TubePanel() {
   const sizeName = size => Object.values(size).map(v => bare(v, units)).join(' \u00d7 ');
 
   return html`<div class="panel">
-    ${plan.checks.filter(c => c.source === 'tube').map(c => html`<${Notice} key=${c.text} level=${c.level}>${c.text}</${Notice}>`)}
+    ${plan.checks.filter(c => c.source === 'tube').map(c => html`<${Notice} key=${c.code || c.text} level=${c.level}>${c.text}</${Notice}>`)}
     <${Segmented} tiles label="Tube shape" value=${tube.shape} onChange=${shape => store.editTube({ shape })}
       options=${SHAPES.map(([value, label]) => ({ value, label, glyph: html`<${SectionGlyph} shape=${value} />` }))} />
     <div class="chips" ref=${chips} role="group" aria-label="Common sizes"
@@ -59,14 +60,22 @@ export function TubePanel() {
       <div><dt>Around</dt><dd>${bare(plan.profile.perimeter, units)} ${units}</dd></div>
       <div><dt>Inside</dt><dd>${bare(plan.profile.width - 2 * tube.wall, units)} ${units}</dd></div>
     </dl>
-    <h2 class="sub">Cutting</h2>
+    <h2 class="sub">Fiber laser cutting (${kw} kW)</h2>
     <p class="hint">${Object.keys(job.process).length
-      ? html`You have changed these for this part. <button type="button" class="link" onClick=${() => store.edit({ process: {} })}>Use the starting values</button>`
-      : 'Starting values for 45 A air plasma at this wall. Check them against your torch\u2019s cut chart.'}</p>
+      ? html`Custom values set for this part. <button type="button" class="link" onClick=${() => store.edit({ process: {} })}>Use ${kw} kW table defaults</button>`
+      : `Starting values from 1\u20136 kW IPG/Raycus fiber-laser tables (${kw} kW). Confirm against your machine\u2019s cut chart.`}</p>
+    <${Choice} label="Laser source" value=${kw} onChange=${laserPowerKw => store.editMachine({ laserPowerKw: Number(laserPowerKw) })}
+      options=${LASER_POWERS_KW.map(p => ({ value: p, label: `${p} kW` }))} />
+    <${Choice} label="Assist gas" value=${process.assistGas ?? 'O2'}
+      onChange=${assistGas => store.edit(j => ({ ...j, process: { ...j.process, assistGas } }), 'assistGas')}
+      options=${ASSIST_GASES.map(g => ({ value: g, label: g }))} />
     <div class="rows">
-      ${setting('feed', 'Feed', { kind: 'rate', note: 'Along the metal' })}
-      ${setting('kerf', 'Kerf width', { step: 0.1 })}
+      ${setting('feed', 'Feed', { kind: 'rate', note: 'Along the metal surface' })}
+      ${setting('kerf', 'Kerf width', { step: 0.02 })}
       ${setting('pierceDelay', 'Pierce delay', { kind: 'seconds' })}
+      ${setting('laserPower', 'Laser power', { kind: 'pct', note: 'Duty / peak output %' })}
+      ${setting('gasPressureBar', 'Gas pressure', { kind: 'bar' })}
+      ${setting('focusMm', 'Focus position', { kind: 'mmRaw', note: 'Relative to tube surface' })}
     </div>
   </div>`;
 }

@@ -45,14 +45,14 @@ afterEach(() => {
   else delete globalThis.localStorage;
 });
 
-test('challenger: Starfire handles 10mm and 600mm extremes across units, rotary words/units, safeZ, and options', () => {
+test('challenger: Starfire 5-axis handles 10mm and 600mm extremes across units, rotary A/C, safeZ, and options', () => {
   const configs = [
     {
       tube: { shape: 'round', od: 10, width: 10, height: 10, corner: 1, wall: 1, length: 120, material: 'mild' },
       mate: 20,
       feed: 100,
       units: 'in',
-      rotaryWord: 'Y',
+      rotaryWord: 'A',
       rotaryUnits: 'mm',
       safeZ: -5,
     },
@@ -61,7 +61,7 @@ test('challenger: Starfire handles 10mm and 600mm extremes across units, rotary 
       mate: 600,
       feed: 20000,
       units: 'in',
-      rotaryWord: 'B',
+      rotaryWord: 'C',
       rotaryUnits: 'deg',
       safeZ: 50,
     },
@@ -121,24 +121,20 @@ test('challenger: Starfire handles 10mm and 600mm extremes across units, rotary 
   }
 });
 
-test('challenger: rejects G-code / motion injection inside custom torchOn, torchOff, and thcOn fields', () => {
+test('challenger: rejects G-code / motion injection inside custom laser/height/gas M-code fields', () => {
   const job = defaultJob();
 
-  // Valid multi-token spindle/plasma codes for legacy controllers must still pass.
-  for (const [controller, rotaryWord, torchOn, torchOff] of [
-    ['grbl', 'Y', 'M3 S1000', 'M5'],
-    ['linuxcnc', 'A', 'M3 $0 S1', 'M5 $0'],
-  ]) {
-    const valid = createPlan(job, { ...defaultMachine(), controller, rotaryWord, torchOn, torchOff });
-    assert.equal(emitSafeGcode(valid).validation.ok, true, `${controller} valid multi-token M-code`);
-  }
+  // Valid multi-token Starfire M-codes pass.
+  const valid = createPlan(job, { ...defaultMachine(), laserOn: 'M7', laserOff: 'M9', heightOn: 'M62 P0', heightOff: 'M63 P0' });
+  assert.equal(emitSafeGcode(valid).validation.ok, true);
 
   const injectedMachines = [
-    { torchOn: 'M07 G0 X9999' },
-    { torchOn: 'M07 M30' },
-    { torchOff: 'M08 G91' },
-    { torchOn: 'M07 (comment)' },
-    { thcOn: 'M62 G0 X9999', thcOff: 'M63 P0' },
+    { laserOn: 'M07 G0 X9999' },
+    { laserOn: 'M07 M30' },
+    { laserOff: 'M08 G91' },
+    { laserOn: 'M07 (comment)' },
+    { heightOn: 'M62 G0 X9999', heightOff: 'M63 P0' },
+    { gasOn: 'M10;G0 X1', gasOff: 'M11' },
   ];
   for (const patch of injectedMachines) {
     const plan = createPlan(job, { ...defaultMachine(), controller: 'starfire', ...patch });
@@ -165,7 +161,10 @@ test('challenger: rejects thcOn configured without matching thcOff', () => {
 });
 
 test('challenger: dry-run and pairing reject trailing motion on M30 or G92 lines', () => {
-  const plan = createPlan(defaultJob(), { ...defaultMachine(), controller: 'starfire' });
+  const plan = createPlan(defaultJob(), {
+    ...defaultMachine(),
+    head: { ...defaultMachine().head, touchOff: true, sensingMode: 'capacitive' },
+  });
   const baseLines = writeGcode(plan).lines.map(l => ({ ...l }));
 
   const m30Idx = baseLines.findIndex(l => l.text === 'M30');
@@ -229,18 +228,7 @@ test('challenger: createStore resists prototype pollution and host recovers from
   assert.equal(isStorageFallback(), false);
 });
 
-test('challenger: cross-controller compatibility for grbl, grblhal, linuxcnc, and mach', () => {
-  for (const controller of ['grbl', 'grblhal', 'linuxcnc', 'mach']) {
-    const post = CONTROLLERS[controller];
-    const plan = createPlan(defaultJob(), {
-      ...defaultMachine(),
-      controller,
-      rotaryWord: post.rotary,
-      dwellUnits: controller === 'mach' ? 'ms' : 's',
-      safeZ: 50,
-    });
-    const out = emitSafeGcode(plan);
-    assert.equal(out.extension, post.extension);
-    assert.equal(out.validation.ok, true);
-  }
+test('challenger: only Starfire controller is registered in CONTROLLERS', () => {
+  assert.deepEqual(Object.keys(CONTROLLERS), ['starfire']);
+  assert.equal(CONTROLLERS.starfire.extension, 'cnc');
 });

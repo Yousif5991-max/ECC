@@ -1,8 +1,9 @@
-/** Turns a job into kerf-compensated contours with leads, in cutting order. */
+/** Turns a job into kerf-compensated 5-axis fiber-laser contours with leads, in cutting order. */
 
 import { endDepth, openingInstances, openingMinWidth } from './shapes.mjs';
 import { wrapS } from './profile.mjs';
 
+const RAD = Math.PI / 180;
 const DEG = 180 / Math.PI;
 const WRAP_STEP = 1.2;
 const TOLERANCE = 0.02;
@@ -114,6 +115,7 @@ function simplify(points) {
         p[0] - a[0] - (b[0] - a[0]) * t,
         p[1] - a[1] - (b[1] - a[1]) * t,
         p[2] - a[2] - (b[2] - a[2]) * t,
+        p[3] - a[3] - (b[3] - a[3]) * t,
       );
       if (off > worst) {
         worst = off;
@@ -128,7 +130,7 @@ function simplify(points) {
   return points.filter((_, i) => keep[i]);
 }
 
-/** Split long runs so that rotary and height follow the tube between points. */
+/** Split long runs so that rotary, bevel, and height follow the tube between points. */
 function densify(profile, points) {
   const step = profile.kind === 'round' ? 4 : WRAP_STEP;
   const out = [points[0]];
@@ -143,16 +145,34 @@ function densify(profile, points) {
   return out;
 }
 
-/** (s, x) path to machine positions: x in mm, a in degrees, r from the axis. */
-export function toMachine(profile, path) {
+/**
+ * Computes the B-axis head tilt (degrees, X–Z plane around Y axis) at rotary angle `phi`
+ * for a cut. In 'vertical' mode, B is always 0. In 'normal' mode, miter end cuts tilt
+ * the beam into the miter plane so the kerf wall sits perpendicular to the mating plane.
+ * Never silently clamps unsafe tilts — safety.mjs rejects |b| > bevelLimit.
+ */
+function bevelAngleFor(phi, bevelSpec) {
+  if (!bevelSpec) return 0;
+  if (bevelSpec.kind === 'miter') {
+    const alpha = bevelSpec.angle * RAD;
+    const turn = (bevelSpec.turn ?? 0) * RAD;
+    const tilt = Math.atan(Math.tan(alpha) * Math.cos(phi - turn)) * DEG;
+    return bevelSpec.side === 'left' ? -tilt : tilt;
+  }
+  return 0;
+}
+
+/** (s, x) path to 5-axis machine positions: x, y in mm, a, b in degrees, r from axis. */
+export function toMachine(profile, path, bevelSpec = null) {
   let cum = 0;
   const dense = densify(profile, path).map((pt, i, all) => {
     if (i > 0) cum += Math.hypot(pt.x - all[i - 1].x, pt.s - all[i - 1].s);
     const { phi, r } = profile.polar(pt.s);
-    return { x: pt.x, a: phi * DEG, r, cum, key: [pt.x, phi * profile.maxRadius, r] };
+    const b = bevelAngleFor(phi, bevelSpec);
+    return { x: pt.x, y: 0, a: phi * DEG, b, r, cum, key: [pt.x, phi * profile.maxRadius, r, b * 0.5] };
   });
   const kept = simplify(dense);
-  return kept.map((pt, i) => ({ x: pt.x, a: pt.a, r: pt.r, d: i ? pt.cum - kept[i - 1].cum : 0 }));
+  return kept.map((pt, i) => ({ x: pt.x, y: 0, a: pt.a, b: pt.b, r: pt.r, d: i ? pt.cum - kept[i - 1].cum : 0 }));
 }
 
 function endContour(profile, depth, side, length) {
@@ -169,6 +189,7 @@ function endContour(profile, depth, side, length) {
 export function buildCuts(job, machine, process, profile) {
   const { length } = job.tube;
   const half = process.kerf / 2;
+  const normalBevel = machine.bevelMode === 'normal';
   const ends = {};
   const cuts = [];
 
@@ -186,7 +207,10 @@ export function buildCuts(job, machine, process, profile) {
       at: side === 'left' ? s => depth.at(s) : s => length - depth.at(s),
     };
     if (end.type === 'none') continue;
-    const cut = { source: side, kind: 'end', type: end.type, copy: 0, copies: 1, error };
+    const bevelSpec = normalBevel && end.type === 'miter'
+      ? { kind: 'miter', side, angle: end.angle, turn: end.turn ?? 0 }
+      : null;
+    const cut = { source: side, kind: 'end', type: end.type, copy: 0, copies: 1, error, bevelSpec };
     if (!error) {
       const period = side === 'left' ? profile.perimeter : -profile.perimeter;
       const contour = endContour(profile, depth, side, length);
@@ -198,7 +222,7 @@ export function buildCuts(job, machine, process, profile) {
   }
 
   for (const opening of job.openings) {
-    const base = { source: opening.id, kind: 'opening', type: opening.type };
+    const base = { source: opening.id, kind: 'opening', type: opening.type, bevelSpec: null };
     let instances;
     try {
       instances = openingInstances(profile, opening);
@@ -247,7 +271,7 @@ function orderCuts(cuts, machine, profile) {
     if (cut.error) continue;
     const start = { ...cut.path[0] };
     const shift = wrapS(profile, start.s) - start.s;
-    let positions = toMachine(profile, cut.path.map(p => ({ s: p.s + shift, x: p.x })));
+    let positions = toMachine(profile, cut.path.map(p => ({ s: p.s + shift, x: p.x })), cut.bevelSpec);
     let turns = Math.round((lastA - positions[0].a) / 360) * 360;
     let shifted = positions.map(p => ({ ...p, a: p.a + turns }));
     const limit = machine.rotaryLimit ?? 0;

@@ -15,8 +15,8 @@ import { stageNotes } from './notes.mjs';
 import { Toast } from './toast.mjs';
 
 const MODES = { simulate: 'sim', gcode: 'paths' };
-/** Pixels covered by the part name and the view buttons, which leave when space is short. */
-const clearFor = height => (height > 240 ? { top: 58, bottom: 62 } : { top: 44, bottom: 48 });
+/** Pixels covered by the part name and the view buttons, which tighten when space is short. */
+const clearFor = height => (height > 240 ? { top: 62, bottom: 64 } : { top: 58, bottom: 52 });
 const DEG = 180 / Math.PI;
 
 /** Where an opening ends up when it is dragged by (dx, ds) on the tube. */

@@ -15,17 +15,19 @@ import { isStorageFallback } from '../src/state/host.mjs';
 const job = changes => ({ ...defaultJob(), left: newEnd(), right: newEnd(), openings: [], ...changes });
 const gcodeLines = (j, m = defaultMachine()) => programFor(createPlan(j, m)).lines.map(l => l.text);
 
-test('Critical #1: emits torch-off and safe Z retract before first rapid X/rotary move', () => {
+test('Critical #1: emits laser-off, safe Z retract, and Y0 B0 before first rapid X/rotary move', () => {
   const lines = gcodeLines(defaultJob(), defaultMachine());
-  const firstRapidXY = lines.findIndex(l => /^G0 [XYABC]/.test(l));
-  const torchOffIdx = lines.indexOf('M5');
+  const firstRapidXA = lines.findIndex(l => /^G0 [XAC]/.test(l));
+  const laserOffIdx = lines.indexOf('M08');
   const retractZIdx = lines.findIndex(l => /^G0 Z/.test(l));
-  assert.ok(torchOffIdx > 0 && torchOffIdx < firstRapidXY, 'torch off before first rapid travel');
-  assert.ok(retractZIdx > torchOffIdx && retractZIdx < firstRapidXY, 'safe Z retract before first rapid travel');
+  const homeYBIdx = lines.indexOf('G0 Y0.000 B0.000');
+  assert.ok(laserOffIdx > 0 && laserOffIdx < firstRapidXA, 'laser off before first rapid travel');
+  assert.ok(retractZIdx > laserOffIdx && retractZIdx < firstRapidXA, 'safe Z retract before first rapid travel');
+  assert.ok(homeYBIdx > retractZIdx && homeYBIdx < firstRapidXA, 'Y0 B0 home before first rapid X/rotary travel');
 
   const withSafeZ = gcodeLines(defaultJob(), { ...defaultMachine(), safeZ: -5 });
   const g53Idx = withSafeZ.findIndex(l => l.startsWith('G53 G0 Z-5.000'));
-  const firstRapid2 = withSafeZ.findIndex(l => /^G0 [XYABC]/.test(l));
+  const firstRapid2 = withSafeZ.findIndex(l => /^G0 [XAC]/.test(l));
   assert.ok(g53Idx > 0 && g53Idx < firstRapid2, 'G53 machine-Z retract emitted before first rapid travel');
 });
 
@@ -72,7 +74,7 @@ test('High #4: dynamic probe distance extends past 60 mm on narrow rectangular t
     right: newEnd('none'),
     openings: [{ ...newOpening('hole', 150), size: 10, face: 'top' }],
   });
-  const machine = { ...defaultMachine(), head: { ...defaultMachine().head, probeDistance: 40 } };
+  const machine = { ...defaultMachine(), head: { ...defaultMachine().head, touchOff: true, sensingMode: 'capacitive', probeDistance: 40 } };
   const plan = createPlan(narrowRect, machine);
   assert.ok(plan.checks.some(c => c.level === 'warn' && /Search distance/.test(c.text)));
   const probeLine = programFor(plan).lines.map(l => l.text).find(l => l.startsWith('G38.2 Z'));
@@ -80,12 +82,12 @@ test('High #4: dynamic probe distance extends past 60 mm on narrow rectangular t
   assert.ok(zVal > 60, `Expected extended probe distance > 60 mm, got ${zVal}`);
 });
 
-test('High #5: controller and rotary axis compatibility is enforced', () => {
+test('High #5: Starfire-only controller and rotary axis compatibility is enforced', () => {
   const badGrbl = createPlan(defaultJob(), { ...defaultMachine(), controller: 'grbl', rotaryWord: 'A' });
-  assert.ok(badGrbl.checks.some(c => c.level === 'error' && /GRBL 1.1/.test(c.text)));
+  assert.ok(badGrbl.checks.some(c => c.level === 'error' && /Only Starfire/.test(c.text)));
 
-  const badLinux = createPlan(defaultJob(), { ...defaultMachine(), controller: 'linuxcnc', rotaryWord: 'Y' });
-  assert.ok(badLinux.checks.some(c => c.level === 'error' && /LinuxCNC/.test(c.text)));
+  const badRotary = createPlan(defaultJob(), { ...defaultMachine(), controller: 'starfire', rotaryWord: 'Y' });
+  assert.ok(badRotary.checks.some(c => c.level === 'error' && /rotary axis/i.test(c.text)));
 });
 
 test('High #6: rotary travel limit error and unwindRotary behavior', () => {
@@ -97,27 +99,27 @@ test('High #6: rotary travel limit error and unwindRotary behavior', () => {
   assert.ok(lines.some(l => /Unwind rotary axis/.test(l)) || !unwound.checks.some(c => /Rotary travel reaches/.test(c.text)));
 });
 
-test('Medium #11, #12, #13: custom torch/THC, Mach dwell formatting, and LinuxCNC G64 after G20/G21', () => {
+test('Medium #11, #12, #13: custom laser/height/gas M-codes, Starfire G04 dwell, and G17/G40 setup order', () => {
   const custom = gcodeLines(defaultJob(), {
     ...defaultMachine(),
-    torchOn: 'M7',
-    torchOff: 'M9',
-    thcOn: 'M62 P0',
-    thcOff: 'M63 P0',
+    laserOn: 'M7',
+    laserOff: 'M9',
+    heightOn: 'M62 P0',
+    heightOff: 'M63 P0',
+    gasOn: 'M10',
+    gasOff: 'M11',
   });
-  assert.ok(custom.includes('M7') && custom.includes('M9') && custom.includes('M62 P0') && custom.includes('M63 P0'));
+  assert.ok(custom.includes('M7') && custom.includes('M9') && custom.includes('M62 P0') && custom.includes('M63 P0') && custom.includes('M10') && custom.includes('M11'));
 
-  const machSec = gcodeLines(job({ process: { pierceDelay: 2 } }), { ...defaultMachine(), controller: 'mach', dwellUnits: 's' });
-  assert.ok(machSec.includes('G4 P2.0'), 'Mach whole-second dwell must include decimal point');
+  const dwellX = gcodeLines(job({ process: { pierceDelay: 0.4 } }), {
+    ...defaultMachine(),
+    starfire: { ...defaultMachine().starfire, dwellMode: 'G04X' },
+  });
+  assert.ok(dwellX.includes('G04 X0.4'));
 
-  const machMs = gcodeLines(job({ process: { pierceDelay: 0.5 } }), { ...defaultMachine(), controller: 'mach', dwellUnits: 'ms' });
-  assert.ok(machMs.includes('G4 P500'), 'Mach ms dwell converts seconds to ms');
-
-  const linuxMm = gcodeLines(defaultJob(), { ...defaultMachine(), controller: 'linuxcnc', units: 'mm' });
-  assert.ok(linuxMm.indexOf('G21 G90 G94') < linuxMm.indexOf('G64 P0.05'), 'G21 before G64 P0.05');
-
-  const linuxIn = gcodeLines(defaultJob(), { ...defaultMachine(), controller: 'linuxcnc', units: 'in' });
-  assert.ok(linuxIn.indexOf('G20 G90 G94') < linuxIn.indexOf('G64 P0.002'), 'G20 before G64 P0.002');
+  const mmSetup = gcodeLines(defaultJob(), defaultMachine());
+  assert.ok(mmSetup.includes('G21 G90 G17 G40 G94'));
+  assert.ok(gcodeLines(defaultJob(), { ...defaultMachine(), units: 'in' }).includes('G20 G90 G17 G40 G94'));
 });
 
 test('Medium #14: engine-level dimension validation rejects invalid tube geometry', () => {
@@ -163,7 +165,7 @@ test('Medium #17 & Low #21, #22, #24, #25, #26: checks, lead-out, material wall,
   const flatRect = createPlan(job({
     tube: { ...defaultJob().tube, shape: 'rect', width: 120, height: 20, corner: 2, wall: 3, length: 300 },
   }), defaultMachine());
-  assert.ok(flatRect.checks.some(c => c.level === 'warn' && /severe bevel/i.test(c.text)));
+  assert.ok(flatRect.checks.some(c => c.level === 'warn' && /lean up to.*corners/i.test(c.text)));
 
   // #21 slot length < width + rectangular branch hole warning
   const geomWarns = createPlan(job({
@@ -189,9 +191,9 @@ test('Medium #17 & Low #21, #22, #24, #25, #26: checks, lead-out, material wall,
   const withLeadOut = createPlan(defaultJob(), { ...defaultMachine(), leadOut: 3 });
   assert.equal(withLeadOut.cuts[0].path.length, noLeadOut.cuts[0].path.length + 1);
 
-  // #25 wall thickness outside material table
-  const thinWall = createPlan(job({ tube: { ...defaultJob().tube, wall: 1.0, material: 'mild' } }), defaultMachine());
-  assert.ok(thinWall.checks.some(c => c.level === 'warn' && /cut table/.test(c.text)));
+  // #25 wall thickness outside 2 kW mild steel fiber-laser cut table (1-6 mm)
+  const thickWall = createPlan(job({ tube: { ...defaultJob().tube, wall: 8.0, material: 'mild' } }), defaultMachine());
+  assert.ok(thickWall.checks.some(c => c.level === 'warn' && /cut table/.test(c.text)));
 
   // #26 MAX_TOTAL_CUTS cap
   const many = createPlan(job({

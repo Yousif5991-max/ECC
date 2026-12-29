@@ -1,7 +1,6 @@
 /**
- * The floating head: a torch on a sliding plate. During touch-off the torch
- * rests on the tube while the carriage keeps going until the switch trips.
- * The group's origin is the nozzle tip.
+ * 5-axis fiber-laser cutting head with capacitive ceramic ring, copper nozzle,
+ * and B-axis bevel pivot (origin sits at the focal nozzle tip projection).
  */
 
 /* global document */
@@ -11,6 +10,8 @@ import {
   MeshBasicMaterial, MeshStandardMaterial, PointLight, Sprite, SpriteMaterial, Vector2,
 } from 'three';
 
+const RAD = Math.PI / 180;
+
 function glowTexture() {
   const canvas = document.createElement('canvas');
   canvas.width = 128;
@@ -19,9 +20,9 @@ function glowTexture() {
   if (!ctx) return new CanvasTexture(canvas);
   const g = ctx.createRadialGradient(64, 64, 0, 64, 64, 64);
   g.addColorStop(0, 'rgba(255,255,255,1)');
-  g.addColorStop(0.16, 'rgba(214,232,255,0.85)');
-  g.addColorStop(0.42, 'rgba(120,160,255,0.22)');
-  g.addColorStop(1, 'rgba(80,110,255,0)');
+  g.addColorStop(0.18, 'rgba(255,235,175,0.9)');
+  g.addColorStop(0.45, 'rgba(255,130,45,0.28)');
+  g.addColorStop(1, 'rgba(255,90,20,0)');
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, 128, 128);
   return new CanvasTexture(canvas);
@@ -31,52 +32,52 @@ const lathe = (points, material) => new Mesh(new LatheGeometry(points.map(([r, y
 
 export function createTorch() {
   const group = new Group();
-  const brass = new MeshStandardMaterial({ color: 0xc98f4e, metalness: 0.95, roughness: 0.28 });
-  const shell = new MeshStandardMaterial({ color: 0x20262a, metalness: 0.2, roughness: 0.55 });
-  const plate = new MeshStandardMaterial({ color: 0x9aa3a2, metalness: 0.85, roughness: 0.4 });
-  const mark = new MeshStandardMaterial({ color: 0xd9480f, metalness: 0.1, roughness: 0.6 });
+  const copper = new MeshStandardMaterial({ color: 0xcf8242, metalness: 0.95, roughness: 0.25 });
+  const ceramic = new MeshStandardMaterial({ color: 0xe6e4dc, metalness: 0.05, roughness: 0.4 });
+  const shell = new MeshStandardMaterial({ color: 0x1e2428, metalness: 0.35, roughness: 0.48 });
+  const collar = new MeshStandardMaterial({ color: 0x2f7d4f, metalness: 0.2, roughness: 0.42 });
 
-  const torch = new Group();
-  torch.add(lathe([[0.9, 0], [3.2, 0], [4.6, 3], [6.4, 8], [6.4, 11], [5.4, 11.2]], brass));
-  torch.add(lathe([[5.4, 11], [8.6, 12.5], [9.2, 15], [9.2, 58], [8, 60], [0, 60]], shell));
-  const band = new Mesh(new CylinderGeometry(9.35, 9.35, 2.4, 40), mark);
-  band.position.y = 19;
-  torch.add(band);
-  const clamp = new Mesh(new BoxGeometry(25, 14, 15), plate);
-  clamp.position.set(0, 40, -9);
-  torch.add(clamp);
+  const head = new Group();
+  // Slim conical fiber-laser nozzle
+  head.add(lathe([[0.6, 0], [1.8, 0], [4.2, 5], [5.8, 11], [5.8, 13]], copper));
+  // Ceramic capacitive ring
+  head.add(lathe([[5.8, 13], [6.6, 13.5], [6.6, 18.5], [5.8, 19]], ceramic));
+  // Collimator & focus barrel
+  head.add(lathe([[5.8, 19], [9.5, 22], [9.8, 66], [8.5, 68], [0, 68]], shell));
+  const band = new Mesh(new CylinderGeometry(10.0, 10.0, 2.8, 40), collar);
+  band.position.y = 26;
+  head.add(band);
+  const block = new Mesh(new BoxGeometry(18, 28, 14), shell);
+  block.position.set(0, 50, -10);
+  head.add(block);
 
-  const carriage = new Group();
-  const slide = new Mesh(new BoxGeometry(18, 46, 3.5), shell);
-  slide.position.set(0, 46, -18.5);
-  carriage.add(slide);
-  const top = new Mesh(new BoxGeometry(22, 4, 12), shell);
-  top.position.set(0, 70, -14);
-  carriage.add(top);
-  const micro = new Mesh(new BoxGeometry(6, 5, 5), mark);
-  micro.position.set(7, 65.4, -12);
-  carriage.add(micro);
-
-  const arc = new Mesh(new CylinderGeometry(0.75, 0.45, 1, 12), new MeshBasicMaterial({ color: 0xeaf3ff }));
+  const beam = new Mesh(new CylinderGeometry(0.45, 0.3, 1, 12), new MeshBasicMaterial({ color: 0xfff5d6 }));
   const glow = new Sprite(new SpriteMaterial({ map: glowTexture(), blending: AdditiveBlending, depthWrite: false, transparent: true }));
-  glow.scale.setScalar(34);
-  const light = new PointLight(0xbcd4ff, 0, 160, 1.6);
-  light.position.y = 3;
-  group.add(torch, carriage, arc, glow, light);
+  glow.scale.setScalar(26);
+  const light = new PointLight(0xffb566, 0, 140, 1.6);
+  light.position.y = 2.5;
+  group.add(head, beam, glow, light);
 
-  /** h: carriage height above the surface. The torch itself cannot go below 0. */
-  group.setState = ({ h, torch: on, flicker = 1 }) => {
+  /** h: nozzle tip standoff above surface; b: B-axis bevel tilt in degrees. */
+  group.setState = ({ h, laser, torch, b = 0, flicker = 1 }) => {
+    const on = Boolean(laser ?? torch);
     const tip = Math.max(0, h);
-    torch.position.y = tip;
-    carriage.position.y = h;
-    arc.visible = on;
+    head.position.y = tip;
+    head.rotation.z = -b * RAD;
+    beam.visible = on;
     glow.visible = on;
-    light.intensity = on ? 9000 * flicker : 0;
-    arc.scale.y = Math.max(0.5, tip + 3);
-    arc.position.y = tip - (tip + 3) / 2;
-    glow.material.opacity = 0.75 + 0.25 * flicker;
-    glow.scale.setScalar(30 + 6 * flicker);
+    light.intensity = on ? 8500 * flicker : 0;
+    const beamLen = Math.max(0.5, tip + 2.5);
+    beam.scale.y = beamLen;
+    beam.position.set(
+      Math.sin(b * RAD) * (beamLen * 0.5),
+      tip - Math.cos(b * RAD) * (beamLen * 0.5),
+      0,
+    );
+    beam.rotation.z = -b * RAD;
+    glow.material.opacity = 0.78 + 0.22 * flicker;
+    glow.scale.setScalar(24 + 5 * flicker);
   };
-  group.setState({ h: 15, torch: false });
+  group.setState({ h: 20, laser: false, b: 0 });
   return group;
 }

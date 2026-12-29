@@ -362,7 +362,7 @@ test('R1 acceptance: Starfire .cnc covers round/square/rect, miter/saddle/hole/s
     const execLines = rawLines.filter(l => !l.startsWith('('));
     const bare = execLines.map(l => l.replace(/^N\d+\s+/, ''));
 
-    assert.equal(bare[0], `${c.expect.units} G90${c.expect.g40 ? ' G40' : ''} G94`, `${c.name} setup`);
+    assert.equal(bare[0], `${c.expect.units} G90 G17${c.expect.g40 ? ' G40' : ''} G94`, `${c.name} setup`);
     assert.ok(bare.includes('G54'), `${c.name} G54`);
     assert.ok(bare.includes('M07') && bare.includes('M08'), `${c.name} M07/M08`);
     assert.equal(bare.at(-1), c.expect.end, `${c.name} endCode`);
@@ -379,23 +379,14 @@ test('R1 acceptance: Starfire .cnc covers round/square/rect, miter/saddle/hole/s
   }
 });
 
-test('R1 acceptance: legacy controllers (grbl, grblhal, linuxcnc, mach) retain expected dialects', () => {
-  const matrix = [
-    { controller: 'grbl', rotaryWord: 'Y', ext: 'nc', must: ['M3 S1000', 'M5', 'G38.2', 'G93'] },
-    { controller: 'grblhal', rotaryWord: 'A', ext: 'nc', must: ['M3 S1000', 'M5', 'G38.2', 'G93'] },
-    { controller: 'linuxcnc', rotaryWord: 'A', ext: 'ngc', must: ['#<tube_cut>=1', 'G64 P0.05', 'M3 $0 S1', 'M5 $0'] },
-    { controller: 'mach', rotaryWord: 'A', ext: 'tap', must: ['G31', 'G64', 'M3', 'M5'] },
-  ];
-  for (const m of matrix) {
-    const plan = createPlan(defaultJob(), { ...defaultMachine(), controller: m.controller, rotaryWord: m.rotaryWord });
-    const out = emitSafeGcode(plan);
-    assert.equal(out.extension, m.ext, m.controller);
-    assert.equal(out.validation.ok, true, m.controller);
-    const texts = out.lines.map(l => l.text);
-    for (const token of m.must) {
-      assert.ok(texts.some(l => l.startsWith(token) || l === token), `${m.controller} missing ${token}`);
-    }
+test('R1 acceptance: Starfire-only 5-axis rejects legacy controllers and supports A/C rotary with bevel mode', () => {
+  for (const legacy of ['grbl', 'grblhal', 'linuxcnc', 'mach']) {
+    const plan = createPlan(defaultJob(), { ...defaultMachine(), controller: legacy });
+    assert.throws(() => emitSafeGcode(plan), GcodeSafetyError, `must reject legacy controller ${legacy}`);
   }
+  const cAxis = createPlan(defaultJob(), starfireMachine({ rotaryWord: 'C', bevelMode: 'vertical' }));
+  assert.equal(emitSafeGcode(cAxis).validation.ok, true);
+  assert.ok(emitSafeGcode(cAxis).lines.some(l => /\bC-?\d/.test(l.text)));
 });
 
 // ---------- R2: Deterministic Safety Rejection ----------
@@ -431,7 +422,9 @@ test('R2 acceptance: emitSafeGcode / validateBeforeEmit reject bounds, feed/kerf
 });
 
 test('R2 acceptance: dryRunProgram rejects NaN, non-ASCII, missing F, G91 active, and motion after M30', () => {
-  const plan = createPlan(defaultJob(), starfireMachine());
+  const plan = createPlan(defaultJob(), starfireMachine({
+    head: { ...defaultMachine().head, touchOff: true, sensingMode: 'capacitive' },
+  }));
   const validLines = emitSafeGcode(plan).lines.map(l => l.text);
 
   const mutations = [
@@ -570,15 +563,15 @@ test('R3 acceptance: TubeView constructor cleanup, Stage context-loss/bootNotice
   const gcodeRoot = globalThis.document.createElement('div');
   render(html`<${StoreContext.Provider} value=${uiStore}><${GcodePanel} /></${StoreContext.Provider}>`, gcodeRoot);
   await flushEffects(uiEnv.rafQueue);
-  const saveBtn = gcodeRoot.queryAll(n => n.localName === 'button' && /Save file/.test(n.textContent))[0];
-  assert.ok(saveBtn && !saveBtn.disabled, 'Save file enabled for valid Starfire program');
+  const saveBtn = gcodeRoot.queryAll(n => n.localName === 'button' && /Save \.cnc/.test(n.textContent))[0];
+  assert.ok(saveBtn && !saveBtn.disabled, 'Save .cnc enabled for valid Starfire program');
 
-  // Corrupt travelX -> Save file becomes disabled
+  // Corrupt travelX -> Save .cnc becomes disabled
   uiStore.editMachine({ travelX: 100 });
   render(html`<${StoreContext.Provider} value=${uiStore}><${GcodePanel} /></${StoreContext.Provider}>`, gcodeRoot);
   await flushEffects(uiEnv.rafQueue);
-  const blockedSave = gcodeRoot.queryAll(n => n.localName === 'button' && /Save file/.test(n.textContent))[0];
-  assert.ok(blockedSave && blockedSave.disabled, 'Save file disabled when safety validation fails');
+  const blockedSave = gcodeRoot.queryAll(n => n.localName === 'button' && /Save \.cnc/.test(n.textContent))[0];
+  assert.ok(blockedSave && blockedSave.disabled, 'Save .cnc disabled when safety validation fails');
   render(null, gcodeRoot);
   await flushEffects(uiEnv.rafQueue);
 });

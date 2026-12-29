@@ -141,10 +141,12 @@ function centreMarks(view, source) {
 }
 
 function orderTags(view) {
+  if (view.height < 210) return null;
   return view.plan.cuts.filter(c => !c.error).map(cut => {
     const { s, x } = cut.path[0];
     if (!view.faces(s, x)) return null;
     const p = view.project(view.onSurface(s, x, 1));
+    if (p.y < 64 || p.y > view.height - 46) return null;
     const wide = cut.order > 9 ? 22 : 17;
     return html`<g class="tag" transform=${`translate(${f(p.x)} ${f(p.y - 21)})`}>
       <path d="M0 6V20" /><rect x=${-wide / 2} y="-8.5" width=${wide} height="17" rx="3" /><text y="0.5">${cut.order}</text></g>`;

@@ -1,8 +1,21 @@
-/** App state: the job with undo, the machine, and what is on screen. */
+/** App state: the job with undo, Starfire 5-axis laser machine, and what is on screen. */
 
 import { createPlan } from '../engine/plan.mjs';
-import { CONTROLLERS } from '../engine/gcode.mjs';
-import { blankJob, defaultJob, defaultMachine, newId, newOpening } from '../engine/defaults.mjs';
+import {
+  BEVEL_MODES,
+  CONTROLLERS,
+  STARFIRE_DWELL_MODES,
+  STARFIRE_END_CODES,
+  STARFIRE_FEED_MODES,
+  STARFIRE_MODELS,
+  STARFIRE_SENSING_MODES,
+  blankJob,
+  defaultJob,
+  defaultMachine,
+  newId,
+  newOpening,
+} from '../engine/defaults.mjs';
+import { LASER_POWERS_KW } from '../engine/materials.mjs';
 import { fitTube } from '../engine/limits.mjs';
 import { length } from './format.mjs';
 import { getStorageStatus, loadLocal, saveLocal } from './host.mjs';
@@ -19,18 +32,12 @@ const isFin = v => typeof v === 'number' && Number.isFinite(v);
 const isBool = v => typeof v === 'boolean';
 const isStr = v => typeof v === 'string';
 
-const STARFIRE_DEFAULTS = {
-  model: 'SF-2100C',
-  feedMode: 'G94',
-  dwellMode: 'G04P',
-  lineNumbers: false,
-  endCode: 'M30',
-  kerfCancel: true,
-};
-const STARFIRE_MODELS = new Set(['SF-2100C', 'SF-2100S', 'SF-2200S', 'SF-2300S']);
-const STARFIRE_FEEDS = new Set(['G94', 'G93']);
-const STARFIRE_DWELLS = new Set(['G04P', 'G04X', 'internal']);
-const STARFIRE_ENDS = new Set(['M30', 'M02']);
+const STARFIRE_MODEL_SET = new Set(STARFIRE_MODELS);
+const STARFIRE_FEED_SET = new Set(STARFIRE_FEED_MODES);
+const STARFIRE_DWELL_SET = new Set(STARFIRE_DWELL_MODES);
+const STARFIRE_END_SET = new Set(STARFIRE_END_CODES);
+const STARFIRE_SENSING_SET = new Set(STARFIRE_SENSING_MODES);
+const BEVEL_MODE_SET = new Set(BEVEL_MODES);
 
 function sanitizeMachineWithStatus(raw) {
   const base = defaultMachine();
@@ -47,10 +54,10 @@ function sanitizeMachineWithStatus(raw) {
     return fallback;
   };
 
+  // Migrate legacy non-Starfire controllers smoothly to Starfire.
   const controller = pick(raw, 'controller', base.controller, v => typeof v === 'string' && Object.hasOwn(CONTROLLERS, v));
   const post = CONTROLLERS[controller];
-  const defaultRotary = post?.allowedRotaries?.includes(base.rotaryWord) ? base.rotaryWord : (post?.rotary ?? base.rotaryWord);
-  const rotaryWord = pick(raw, 'rotaryWord', defaultRotary, v => typeof v === 'string' && (post?.allowedRotaries?.includes(v) ?? false));
+  const rotaryWord = pick(raw, 'rotaryWord', post.rotary, v => typeof v === 'string' && post.allowedRotaries.includes(v));
 
   let rawHead = raw.head;
   if (rawHead !== undefined && !isPlainObject(rawHead)) {
@@ -60,9 +67,10 @@ function sanitizeMachineWithStatus(raw) {
     rawHead = rawHead ?? {};
   }
 
-  // Preserve user-configured head height ordering (e.g. pierceHeight < cutHeight) so runChecks still flags it.
+  // Preserve user-configured head height ordering (e.g. pierceHeight < cutHeight) so checks still flag it.
   const head = {
     touchOff: pick(rawHead, 'touchOff', base.head.touchOff, isBool),
+    sensingMode: pick(rawHead, 'sensingMode', base.head.sensingMode, v => STARFIRE_SENSING_SET.has(v)),
     followHeight: pick(rawHead, 'followHeight', base.head.followHeight, isBool),
     switchTravel: pick(rawHead, 'switchTravel', base.head.switchTravel, isNonNeg),
     probeFeed: pick(rawHead, 'probeFeed', base.head.probeFeed, isPos),
@@ -73,8 +81,35 @@ function sanitizeMachineWithStatus(raw) {
     clearance: pick(rawHead, 'clearance', base.head.clearance, isFin),
   };
 
+  let sfRaw = raw.starfire;
+  if (sfRaw !== undefined && !isPlainObject(sfRaw)) {
+    repaired = true;
+    sfRaw = {};
+  } else {
+    sfRaw = sfRaw ?? {};
+  }
+  const starfire = {
+    model: pick(sfRaw, 'model', base.starfire.model, v => STARFIRE_MODEL_SET.has(v)),
+    feedMode: pick(sfRaw, 'feedMode', base.starfire.feedMode, v => STARFIRE_FEED_SET.has(v)),
+    dwellMode: pick(sfRaw, 'dwellMode', base.starfire.dwellMode, v => STARFIRE_DWELL_SET.has(v)),
+    lineNumbers: pick(sfRaw, 'lineNumbers', base.starfire.lineNumbers, isBool),
+    endCode: pick(sfRaw, 'endCode', base.starfire.endCode, v => STARFIRE_END_SET.has(v)),
+    kerfCancel: pick(sfRaw, 'kerfCancel', base.starfire.kerfCancel, isBool),
+    g17: pick(sfRaw, 'g17', base.starfire.g17, isBool),
+  };
+
+  // Migrate legacy torch*/thc* M-code keys if present and new laser*/height* keys are empty/absent.
+  const pickCode = (key, legacyKey) => {
+    const val = (raw[key] !== undefined && raw[key] !== '') ? raw[key] : (raw[legacyKey] !== undefined ? raw[legacyKey] : raw[key]);
+    if (val === undefined) return '';
+    if (isStr(val)) return val;
+    repaired = true;
+    return '';
+  };
+
   const machine = {
     controller,
+    laserPowerKw: pick(raw, 'laserPowerKw', base.laserPowerKw, v => typeof v === 'number' && LASER_POWERS_KW.includes(v)),
     rotaryWord,
     rotaryUnits: pick(raw, 'rotaryUnits', base.rotaryUnits, v => v === 'deg' || v === 'mm'),
     rotaryReverse: pick(raw, 'rotaryReverse', base.rotaryReverse, isBool),
@@ -84,37 +119,29 @@ function sanitizeMachineWithStatus(raw) {
     safeZ: pick(raw, 'safeZ', base.safeZ, v => v === null || isFin(v)),
     rotaryLimit: pick(raw, 'rotaryLimit', base.rotaryLimit, isNonNeg),
     unwindRotary: pick(raw, 'unwindRotary', base.unwindRotary, isBool),
+    bevelMode: pick(raw, 'bevelMode', base.bevelMode, v => BEVEL_MODE_SET.has(v)),
+    bevelLimit: pick(raw, 'bevelLimit', base.bevelLimit, v => isNonNeg(v) && v <= 60),
+    headRadius: pick(raw, 'headRadius', base.headRadius, isNonNeg),
+    emitPowerWord: pick(raw, 'emitPowerWord', base.emitPowerWord, isBool),
     dwellUnits: pick(raw, 'dwellUnits', base.dwellUnits, v => v === 's' || v === 'ms'),
-    torchOn: pick(raw, 'torchOn', base.torchOn, isStr),
-    torchOff: pick(raw, 'torchOff', base.torchOff, isStr),
-    thcOn: pick(raw, 'thcOn', base.thcOn, isStr),
-    thcOff: pick(raw, 'thcOff', base.thcOff, isStr),
+    laserOn: pickCode('laserOn', 'torchOn'),
+    laserOff: pickCode('laserOff', 'torchOff'),
+    heightOn: pickCode('heightOn', 'thcOn'),
+    heightOff: pickCode('heightOff', 'thcOff'),
+    gasOn: pick(raw, 'gasOn', base.gasOn, isStr),
+    gasOff: pick(raw, 'gasOff', base.gasOff, isStr),
     travelX: pick(raw, 'travelX', base.travelX, isPos),
+    travelY: pick(raw, 'travelY', base.travelY, isPos),
     rapidX: pick(raw, 'rapidX', base.rapidX, isPos),
     rapidA: pick(raw, 'rapidA', base.rapidA, isPos),
+    rapidB: pick(raw, 'rapidB', base.rapidB, isPos),
     rapidZ: pick(raw, 'rapidZ', base.rapidZ, isPos),
     leadIn: pick(raw, 'leadIn', base.leadIn, isNonNeg),
     overcut: pick(raw, 'overcut', base.overcut, isNonNeg),
     leadOut: pick(raw, 'leadOut', base.leadOut, isNonNeg),
+    starfire,
     head,
   };
-
-  const hasBaseStarfire = isPlainObject(base.starfire);
-  if (raw.starfire !== undefined && !isPlainObject(raw.starfire)) {
-    repaired = true;
-    if (hasBaseStarfire) machine.starfire = { ...base.starfire };
-  } else if (isPlainObject(raw.starfire) || hasBaseStarfire) {
-    const sfBase = hasBaseStarfire ? base.starfire : STARFIRE_DEFAULTS;
-    const sfRaw = raw.starfire ?? {};
-    machine.starfire = {
-      model: pick(sfRaw, 'model', sfBase.model, v => STARFIRE_MODELS.has(v)),
-      feedMode: pick(sfRaw, 'feedMode', sfBase.feedMode, v => STARFIRE_FEEDS.has(v)),
-      dwellMode: pick(sfRaw, 'dwellMode', sfBase.dwellMode, v => STARFIRE_DWELLS.has(v)),
-      lineNumbers: pick(sfRaw, 'lineNumbers', sfBase.lineNumbers, isBool),
-      endCode: pick(sfRaw, 'endCode', sfBase.endCode, v => STARFIRE_ENDS.has(v)),
-      kerfCancel: pick(sfRaw, 'kerfCancel', sfBase.kerfCancel, isBool),
-    };
-  }
 
   return { machine, repaired };
 }
@@ -203,7 +230,7 @@ export function createStore() {
   if (hadMachineIssue && hadJobsIssue) {
     bootNotice = 'Saved machine and part data could not be read and were restored to safe defaults.';
   } else if (hadMachineIssue) {
-    bootNotice = 'Saved machine settings were invalid and restored to safe defaults.';
+    bootNotice = 'Saved machine settings were updated or restored to Starfire 5-axis defaults.';
   } else if (hadJobsIssue) {
     bootNotice = validPairs.length
       ? 'Some saved parts could not be loaded or were repaired.'
@@ -245,11 +272,10 @@ export function createStore() {
     return list;
   };
 
-  // Validate and compute plan before persisting so invalid jobs are never saved.
   const show = (next, extra = {}) => {
-    const plan = planFor(next, state.machine);
+    const nextPlan = planFor(next, state.machine);
     set({
-      job: next, jobs: keep(next), plan, proposal: null, proposed: [], toast: null, ...extra,
+      job: next, jobs: keep(next), plan: nextPlan, proposal: null, proposed: [], toast: null, ...extra,
     });
   };
 
@@ -266,22 +292,24 @@ export function createStore() {
     canUndo: () => past.length > 0,
     canRedo: () => future.length > 0,
 
-    /** Change the job. Quick edits to the same field become one undo step. */
     edit(change, key = null, extra) {
       const next = typeof change === 'function' ? change(state.job) : { ...state.job, ...change };
+      const nextPlan = planFor(next, state.machine);
       const now = Date.now();
       const merge = key && key === lastEdit.key && now - lastEdit.at < MERGE_MS;
       if (!merge) past = [...past.slice(-HISTORY), state.job];
       lastEdit = { key, at: now };
       future = [];
-      show(next, extra);
+      set({
+        job: next, jobs: keep(next), plan: nextPlan, proposal: null, proposed: [], toast: null, ...extra,
+      });
     },
-    /** Ends the current run of merged edits, for example when a drag stops. */
     settle() {
       lastEdit = { key: null, at: 0 };
     },
     undo() {
       if (!past.length) return;
+      lastEdit = { key: null, at: 0 };
       future = [state.job, ...future];
       const next = past[past.length - 1];
       past = past.slice(0, -1);
@@ -289,6 +317,7 @@ export function createStore() {
     },
     redo() {
       if (!future.length) return;
+      lastEdit = { key: null, at: 0 };
       past = [...past, state.job];
       const [next, ...rest] = future;
       future = rest;
@@ -321,9 +350,9 @@ export function createStore() {
     },
     editMachine(patch) {
       const next = sanitizeMachine({ ...state.machine, ...patch });
-      const plan = planFor(state.proposal ?? state.job, next);
+      const nextPlan = planFor(state.proposal ?? state.job, next);
       saveLocal('machine', next);
-      set({ machine: next, plan });
+      set({ machine: next, plan: nextPlan });
     },
     editHead(patch) {
       this.editMachine({ head: { ...state.machine.head, ...patch } });
@@ -343,7 +372,6 @@ export function createStore() {
       set({ tab: 'cuts', editing: source, adding: false });
     },
 
-    /** Show a suggested job in the viewport without keeping it. */
     preview(next, sources) {
       set({ proposal: next, plan: planFor(next, state.machine), proposed: sources });
     },
@@ -359,6 +387,7 @@ export function createStore() {
       if (!next) return;
       past = [];
       future = [];
+      lastEdit = { key: null, at: 0 };
       const jobsNow = [next, ...state.jobs.filter(j => j.id !== id)];
       saveLocal('jobs', jobsNow);
       set({ job: next, jobs: jobsNow, plan: planFor(next, state.machine), editing: null, adding: false, proposal: null, proposed: [], talk: [], toast: null, dialog: null, refit: state.refit + 1 });
@@ -381,12 +410,12 @@ export function createStore() {
       const remaining = before.filter(j => j.id !== id);
       if (!remaining.length) {
         const fallback = defaultJob();
-        const plan = planFor(fallback, state.machine);
+        const nextPlan = planFor(fallback, state.machine);
         past = [];
         future = [];
         saveLocal('jobs', [fallback]);
         set({
-          jobs: [fallback], job: fallback, plan,
+          jobs: [fallback], job: fallback, plan: nextPlan,
           editing: null, adding: false, proposal: null, proposed: [],
         });
         this.toast('Part deleted', {

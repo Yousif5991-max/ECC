@@ -1,4 +1,4 @@
-/** Smallest and largest values the app accepts, for the controls and the assistant alike. */
+/** Smallest and largest values the app accepts, for controls and the assistant alike. */
 
 const TUBE = { od: [10, 600], width: [10, 400], height: [10, 400], length: [10, 12000], wall: [0.5, 25] };
 const END = { turn: [0, 360], mate: [10, 2000], offset: [-300, 300] };
@@ -6,7 +6,14 @@ const OPENING = {
   size: [2, 600], length: [2, 4000], width: [2, 600], sides: [3, 12], angle: [30, 90], turn: [-180, 180],
   count: [1, 100], pitch: [1, 6000], at: [0, 360], offset: [-400, 400],
 };
-const PROCESS = { feed: [100, 20000], kerf: [0.2, 6], pierceDelay: [0, 10] };
+const PROCESS = {
+  feed: [100, 80000],
+  kerf: [0.05, 2.5],
+  pierceDelay: [0, 10],
+  laserPower: [1, 100],
+  gasPressureBar: [0.2, 25],
+  focusMm: [-10, 10],
+};
 
 export const MAX_TOTAL_CUTS = 200;
 

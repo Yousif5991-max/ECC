@@ -1,4 +1,4 @@
-/** Plays the program: machine position, what it is doing, and a timeline of the cuts. */
+/** Plays the 5-axis Starfire fiber-laser program: live X/Y/Z/A/B DRO, laser state, and timeline. */
 
 import { useEffect, useMemo, useState } from 'preact/hooks';
 import { sampleSteps } from '../engine/program.mjs';
@@ -8,8 +8,16 @@ import { IconButton, Notice, Segmented } from './controls.mjs';
 import { html, useStore } from './h.mjs';
 
 const DOING = {
-  travel: 'Moving over', probe: 'Touching off', lift: 'Lifting to pierce', pierce: 'Piercing',
-  lower: 'Lowering to cut', cut: 'Cutting', retract: 'Lifting clear',
+  travel: 'Moving clear',
+  unwind: 'Unwinding rotary',
+  probe: 'Seeking surface',
+  lift: 'Lifting to pierce',
+  tilt: 'Tilting B axis',
+  pierce: 'Piercing',
+  lower: 'Lowering to cut',
+  cut: 'Cutting',
+  retract: 'Lifting clear',
+  untilt: 'Resetting B0',
 };
 
 export function usePlayer(player) {
@@ -32,11 +40,11 @@ export function SimulatePanel({ player }) {
   const { time, duration, playing, speed } = usePlayer(player);
   const { units } = machine;
 
-  /** When the torch is burning, one block per cut. */
+  /** When the laser is active, one block per cut. */
   const blocks = useMemo(() => {
     const byCut = new Map();
     for (const step of plan.steps) {
-      if (!step.torch) continue;
+      if (!step.laser) continue;
       const block = byCut.get(step.op) ?? { from: step.t0 };
       byCut.set(step.op, { ...block, to: step.t1 });
     }
@@ -52,14 +60,16 @@ export function SimulatePanel({ player }) {
   const axis = (name, unit, value) => html`<div><dt><span>${name}</span><span>${unit}</span></dt><dd>${value}</dd></div>`;
 
   return html`<div class="panel fixed">
-    <dl class="window dro">
+    <dl class="window dro dro-5">
       ${axis('X', units, show(at.x))}
+      ${axis('Y', units, show(at.y ?? 0))}
+      ${axis('Z', units, show(at.h, units === 'in' ? 3 : 2))}
       ${machine.rotaryUnits === 'mm'
         ? axis(machine.rotaryWord, units, show((machine.rotaryReverse ? -at.a : at.a) * (Math.PI / 180) * plan.profile.maxRadius))
         : axis(machine.rotaryWord, 'deg', (machine.rotaryReverse ? -at.a : at.a).toFixed(1))}
-      ${axis('Z', units, show(at.h, units === 'in' ? 3 : 2))}
+      ${axis('B', 'deg', (at.b ?? 0).toFixed(1))}
     </dl>
-    <div class="state" data-torch=${at.torch && !done ? 'on' : 'off'}>
+    <div class="state" data-laser=${at.laser && !done ? 'on' : 'off'} data-torch=${at.laser && !done ? 'on' : 'off'}>
       <i /><b>${done ? 'Finished' : DOING[at.step.type]}</b><span>${done ? '' : nameOf(cut, plan.job)}</span>
       <time>${clock(time)} / ${clock(duration)}</time>
     </div>

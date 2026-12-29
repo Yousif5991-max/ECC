@@ -436,10 +436,10 @@ export class TubeView {
     this.torch.position.set(
       at.x - this.middle,
       under * rolled + spot.z * this.unroll,
-      -spot.y * this.unroll,
+      -(spot.y + (at.y ?? 0)) * this.unroll - (at.y ?? 0) * rolled,
     );
     const flicker = 0.75 + 0.25 * Math.sin(time * 190) * Math.sin(time * 73);
-    this.torch.setState({ h: at.level + at.h - under, torch: at.torch, flicker });
+    this.torch.setState({ h: at.level + at.h - under, laser: at.laser ?? at.torch, b: at.b ?? 0, flicker });
     this.#invalidate();
   }
 

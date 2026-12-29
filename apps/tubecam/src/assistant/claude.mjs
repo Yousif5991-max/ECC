@@ -24,7 +24,7 @@ const SCHEMA = object({
   },
 });
 
-const SYSTEM = `You turn an operator's request into changes to one part in TubeCAM, an app that programs a 3-axis plasma tube cutter: X along the tube, a rotary axis, and a floating torch head that stays upright.
+const SYSTEM = `You turn an operator's request into changes to one part in TubeCAM, an app that programs a 5-axis fiber-laser tube cutter controlled by Starfire CNC (X along the tube, Y lateral centerline, Z capacitive height following, B bevel axis +/-45 deg, and a rotary chuck A/C).
 
 All lengths are millimetres and all angles are degrees. x is measured from the left tip of the finished part. at is the position around a round tube seen from its right end: 0 top, 90 back, 180 bottom, 270 front. Square and rectangular tube uses face and offset instead of at.
 

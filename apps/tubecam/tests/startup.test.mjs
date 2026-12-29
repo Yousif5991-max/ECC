@@ -304,10 +304,12 @@ test('sanitizeMachine handles non-objects, invalid enums/numbers, and preserves 
     assert.equal(repaired.starfire.endCode, 'M30');
   }
 
-  // Incompatible rotary axis for grbl falls back to 'Y'
-  const grbl = sanitizeMachine({ controller: 'grbl', rotaryWord: 'A' });
-  assert.equal(grbl.controller, 'grbl');
-  assert.equal(grbl.rotaryWord, 'Y');
+  // Legacy plasma controller (grbl/grblhal/linuxcnc/mach) migrates smoothly to Starfire A-axis
+  const migrated = sanitizeMachine({ controller: 'grbl', rotaryWord: 'Y', torchOn: 'M3', torchOff: 'M5' });
+  assert.equal(migrated.controller, 'starfire');
+  assert.equal(migrated.rotaryWord, 'A');
+  assert.equal(migrated.laserOn, 'M3');
+  assert.equal(migrated.laserOff, 'M5');
 
   // Preserve user-configured head height ordering so runChecks still catches it
   const ordered = sanitizeMachine({
