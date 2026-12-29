@@ -22,6 +22,8 @@ cd android
 ./gradlew assembleDebug    # app/build/outputs/apk/debug/app-debug.apk
 ```
 
+GitHub builds the APK on every change to `apps/tubecam` on `main` and in pull requests: open Actions, then TubeCAM APK, the latest run, and download `tubecam-apk` under Artifacts.
+
 Android 10 or later. Programs are saved to Downloads/TubeCAM. The API key is encrypted with a key held in the Android Keystore.
 
 ## What it does
