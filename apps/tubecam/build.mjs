@@ -32,7 +32,13 @@ async function bundle(entry) {
 const withOcct = process.argv.includes('--with-occt');
 const occtTag = withOcct ? '<script src="./occt/occt-import-js.js" defer></script>' : '';
 
-const page = await readFile(src('index.html'), 'utf8');
+// occt-import-js (Emscripten embind) calls Function() when registering C++ bindings.
+const pageRaw = await readFile(src('index.html'), 'utf8');
+const page = withOcct
+  ? pageRaw
+    .replace("script-src 'unsafe-inline'", "script-src 'self' 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval'")
+    .replace('connect-src https://api.anthropic.com', "connect-src 'self' https://api.anthropic.com")
+  : pageRaw;
 const fill = ({ js, css }, body = '<div id="app"></div>') => page
   .replace('<!-- styles -->', () => `<style>${css}</style>`)
   .replace('<!-- body -->', () => body)

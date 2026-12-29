@@ -66,7 +66,7 @@ function notes(job, machine, process, cuts, sf) {
   const gas = process.assistGas || 'N2';
   const pressure = Number.isFinite(process.gasPressureBar) ? ` ${process.gasPressureBar} bar` : '';
   const focus = Number.isFinite(process.focusMm) ? ` Focus ${process.focusMm >= 0 ? '+' : ''}${process.focusMm} mm` : '';
-  const bevelMode = machine.bevelMode === 'normal' ? 'normal miter bevel' : 'vertical B0';
+  const bevelMode = machine.bevelMode === 'normal' ? 'normal miter bevel' : 'vertical only';
   const bevelLimit = machine.bevelLimit ?? 45;
   const sensing = machine.head.touchOff && machine.head.sensingMode !== 'internal'
     ? (machine.head.sensingMode === 'switch' ? 'external switch touch-off (G38.2)' : 'external capacitive seek (G38.2)')
@@ -76,7 +76,7 @@ function notes(job, machine, process, cuts, sf) {
     `TubeCAM - ${name} (Starfire ${sf.model}, 5-Axis Fiber Laser)`,
     `Tube ${sizeText(job.tube)} mm, part length ${job.tube.length} mm, material ${job.tube.material}`,
     `Fiber Laser ${kw} kW: Power ${powerPct}% (S${sWord}), Gas ${gas}${pressure},${focus}, Kerf ${process.kerf} mm, Feed ${process.feed} mm/min`,
-    `Axes: X0 left tip, Y0 center, ${word}0 top, B0 vertical (${bevelMode}, limit +/-${bevelLimit} deg). Set G54.`,
+    `Axes: X0 left tip, Y0 center, ${word}0 top, B0 vertical - ${bevelMode}, limit +/-${bevelLimit} deg. Set G54.`,
     `Height sensing: ${sensing}. Z0 is tube surface.`,
   ];
 
