@@ -43,7 +43,7 @@ const toOps = list => list.map(({ op, target, type, numbers, words }) => ({
 }));
 
 export async function askClaude({ apiKey, request, earlier, job, checks, units, signal }) {
-  const client = new Anthropic({ apiKey, dangerouslyAllowBrowser: true, maxRetries: 1, timeout: 90_000 });
+  const client = new Anthropic({ apiKey, dangerouslyAllowBrowser: true, maxRetries: 0, timeout: 30_000 });
   const { id: _id, name: _name, ...part } = job;
   const message = await client.beta.messages.stream({
     model: MODEL,

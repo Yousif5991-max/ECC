@@ -11,11 +11,13 @@ import { readRequest } from './reader.mjs';
 
 export const hasKey = () => Boolean(readSecret('claude'));
 
+const REQUEST_TIMEOUT_MS = 30_000;
+
 /** The last few exchanges, so that "make it bigger" has something to refer to. */
 const before = (talk, id) => talk.slice(0, talk.findIndex(t => t.id === id)).slice(-4)
   .map(({ said, changes, reply, state }) => ({ said, changes, reply, applied: state === 'applied' }));
 
-export function createSession(store, ask = askClaude) {
+export function createSession(store, ask = askClaude, timeoutMs = REQUEST_TIMEOUT_MS) {
   let running = null;
 
   const update = (id, patch) => store.set({ talk: store.get().talk.map(t => (t.id === id ? { ...t, ...patch } : t)) });
@@ -65,18 +67,37 @@ export function createSession(store, ask = askClaude) {
     running?.abort();
     const mine = new AbortController();
     running = mine;
+    let timedOut = false;
+    let timeout;
+    let onAbort;
     try {
-      const answer = await ask({
+      const request = Promise.resolve(ask({
         apiKey: readSecret('claude'), request: said, earlier: before(talk, id),
         job, checks: plan.checks, units: machine.units, signal: mine.signal,
+      }));
+      const deadline = new Promise((_, reject) => {
+        timeout = setTimeout(() => {
+          timedOut = true;
+          mine.abort();
+          reject(new Error('Claude request timed out.'));
+        }, timeoutMs);
       });
+      const aborted = new Promise((_, reject) => {
+        onAbort = () => reject(mine.signal.reason ?? new DOMException('Stopped', 'AbortError'));
+        mine.signal.addEventListener('abort', onAbort, { once: true });
+      });
+      const answer = await Promise.race([request, deadline, aborted]);
       mine.signal.throwIfAborted();
       update(id, { reply: answer.reply, ops: answer.ops });
       if (!show(id)) update(id, { state: 'said' });
       if (store.get().tab !== 'ask') store.toast('Claude has answered', { label: 'Show', run: () => store.go('ask') });
     } catch (error) {
-      update(id, wasStopped(error) ? { state: 'stopped' } : { state: 'failed', reply: explain(error) });
+      update(id, timedOut
+        ? { state: 'failed', reply: 'Claude took too long to respond. Check your connection and try again.' }
+        : wasStopped(error) ? { state: 'stopped' } : { state: 'failed', reply: explain(error) });
     } finally {
+      clearTimeout(timeout);
+      if (onAbort) mine.signal.removeEventListener('abort', onAbort);
       if (running === mine) running = null;
     }
   }

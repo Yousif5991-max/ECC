@@ -28,12 +28,12 @@ beforeEach(() => {
   writeSecret('claude', '');
 });
 
-function open({ tab = 'ask', key = 'test-key' } = {}) {
+function open({ tab = 'ask', key = 'test-key', timeoutMs } = {}) {
   writeSecret('claude', key);
   const store = createStore();
   const claude = pendingClaude();
   store.go(tab);
-  return { store, session: createSession(store, claude.ask), asked: claude.asked };
+  return { store, session: createSession(store, claude.ask, timeoutMs), asked: claude.asked };
 }
 
 test('an answer that arrives on another tab leaves the part and its program alone', async () => {
@@ -62,6 +62,35 @@ test('opening another part stops a request that is still running', async () => {
   await settled();
   assert.equal(asked[0].signal.aborted, true);
   assert.equal(store.get().proposal, null);
+});
+
+test('a request that does not settle is timed out and no longer blocks the conversation', async () => {
+  writeSecret('claude', 'test-key');
+  const store = createStore();
+  store.go('ask');
+  let signal;
+  const session = createSession(store, request => {
+    signal = request.signal;
+    return new Promise(() => {});
+  }, 10);
+  session.ask(UNREADABLE);
+  await new Promise(resolve => setTimeout(resolve, 20));
+
+  assert.equal(signal.aborted, true);
+  assert.equal(last(store).state, 'failed');
+  assert.match(last(store).reply, /too long to respond/);
+});
+
+test('stopping a request settles the conversation even if the request ignores abort', async () => {
+  writeSecret('claude', 'test-key');
+  const store = createStore();
+  store.go('ask');
+  const session = createSession(store, () => new Promise(() => {}));
+  session.ask(UNREADABLE);
+  session.stop();
+  await settled();
+
+  assert.equal(last(store).state, 'stopped');
 });
 
 test('undo while a suggestion is open keeps the suggestion usable', () => {
