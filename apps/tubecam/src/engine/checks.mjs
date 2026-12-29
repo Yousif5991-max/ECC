@@ -23,6 +23,19 @@ function boxOf(profile, cut) {
   return { s: cut.centre.s, half: Math.max(...ds.map(Math.abs)), x0: Math.min(...xs), x1: Math.max(...xs) };
 }
 
+/**
+ * Least tube left between the two end cuts, all the way round. Each end reaching
+ * far in is fine where the other leaves the tube long, as with parallel miters.
+ */
+function endGap(profile, ends) {
+  let least = Infinity;
+  for (let i = 0; i < 720; i++) {
+    const s = (i / 720 - 0.5) * profile.perimeter;
+    least = Math.min(least, ends.right.at(s) - ends.left.at(s));
+  }
+  return least;
+}
+
 export function runChecks({ job, machine, process, profile, ends, cuts, steps }, len) {
   const out = [];
   const seen = new Set();
@@ -60,8 +73,8 @@ export function runChecks({ job, machine, process, profile, ends, cuts, steps },
   if (reach > machine.travelX) {
     add('error', 'tube', `The part needs ${len(reach)} of travel and the machine has ${len(machine.travelX)}.`);
   }
-  if (ends.left.depth.max + ends.right.depth.max > tube.length) {
-    add('error', 'tube', 'The two end cuts cross each other. Make the tube longer.');
+  if (endGap(profile, ends) < process.kerf) {
+    add('error', 'tube', 'The two end cuts run into each other. Make the tube longer.');
   }
 
   // Total cuts cap (#26)

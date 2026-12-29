@@ -29,13 +29,19 @@ export function createSession(store, ask = askClaude) {
    * Works out what a suggestion changes. Returns false when that is nothing.
    * Only the Ask tab shows it on the tube: anywhere else the part on screen,
    * and the program written from it, stay the ones being worked on.
+   * One suggestion is open at a time, so any other one still open is dropped.
    */
   function show(id) {
     const { talk, job, machine, tab } = store.get();
     const entry = talk.find(t => t.id === id);
     const { job: next, changes, warnings, sources } = applyOps(job, entry.ops, machine.units);
     if (!changes.length) return false;
-    update(id, { state: 'suggested', changes, warnings });
+    store.set({
+      talk: talk.map(t => {
+        if (t.id === id) return { ...t, state: 'suggested', changes, warnings };
+        return t.state === 'suggested' ? { ...t, state: 'dropped' } : t;
+      }),
+    });
     if (tab === 'ask') store.preview(next, sources);
     return true;
   }
@@ -95,7 +101,7 @@ export function createSession(store, ask = askClaude) {
       think(id);
     },
     retry(id) {
-      store.dropPreview();
+      settle();
       think(id);
     },
     stop: () => running?.abort(),
@@ -104,10 +110,13 @@ export function createSession(store, ask = askClaude) {
       const open = store.get().talk.find(t => t.state === 'suggested');
       if (open && !show(open.id)) update(open.id, { state: 'dropped' });
     },
+    /** Makes this entry's own changes to the part as it is now, whatever is on the tube. */
     apply(id) {
-      const ready = store.get().proposal || show(id);
-      if (ready) store.takePreview();
-      update(id, { state: ready ? 'applied' : 'dropped' });
+      const { talk, job, machine } = store.get();
+      const { job: next, changes } = applyOps(job, talk.find(t => t.id === id).ops, machine.units);
+      if (changes.length) store.edit(() => next);
+      else store.dropPreview();
+      update(id, { state: changes.length ? 'applied' : 'dropped' });
     },
     discard(id) {
       store.dropPreview();

@@ -50,6 +50,10 @@ export function createStore() {
   let past = [];
   let future = [];
   let lastEdit = { key: null, at: 0 };
+  // Edits only merge with the one just before them on the same part.
+  const endRun = () => {
+    lastEdit = { key: null, at: 0 };
+  };
   const listeners = new Set();
 
   const set = patch => {
@@ -95,11 +99,10 @@ export function createStore() {
       show(next, extra);
     },
     /** Ends the current run of merged edits, for example when a drag stops. */
-    settle() {
-      lastEdit = { key: null, at: 0 };
-    },
+    settle: endRun,
     undo() {
       if (!past.length) return;
+      endRun();
       future = [state.job, ...future];
       const next = past[past.length - 1];
       past = past.slice(0, -1);
@@ -107,6 +110,7 @@ export function createStore() {
     },
     redo() {
       if (!future.length) return;
+      endRun();
       past = [...past, state.job];
       const [next, ...rest] = future;
       future = rest;
@@ -175,6 +179,7 @@ export function createStore() {
       const next = state.jobs.find(j => j.id === id);
       past = [];
       future = [];
+      endRun();
       const jobsNow = [next, ...state.jobs.filter(j => j.id !== id)];
       saveLocal('jobs', jobsNow);
       set({ job: next, jobs: jobsNow, plan: planFor(next, state.machine), editing: null, adding: false, proposal: null, proposed: [], talk: [], toast: null, dialog: null, refit: state.refit + 1 });

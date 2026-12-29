@@ -200,9 +200,14 @@ export function writeGcode({ job, machine, process, profile, cuts, steps }) {
         throw new Error(`Unknown step: ${step.type}`);
     }
   }
-  // Do not emit G92.1 unconditionally so operator X/rotary G92 offsets are preserved.
-  if (head.touchOff) {
-    add(comment('Touch-off used G92 Z only; G92.1 omitted to preserve G54/X/rotary zeros'));
+  // Controllers keep G92 offsets after M30, and LinuxCNC keeps them across restarts,
+  // so the last touch-off would shift Z for whatever runs next. G92.1 clears every
+  // axis, so X and the rotary are then set back to where they read: any G92 zero
+  // the operator had on them stays as it was, and only the Z offset is gone.
+  if (steps.some(s => s.type === 'probe')) {
+    add(comment('Clear the touch-off Z offset. X and rotary zeros stay as they were.'));
+    add('G92.1');
+    add(`G92 X${last.X} ${word}${last[word]}`);
   }
   add('M30');
   return { lines, extension: post.extension };

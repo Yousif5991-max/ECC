@@ -97,6 +97,74 @@ test('a request read only in part can go to Claude once there is a key', async (
   assert.equal(asked[0].request, 'make the holes 18 and polish the welds');
 });
 
+test('trying an earlier request again leaves one suggestion, and Apply makes its changes', async () => {
+  const { store, session, asked } = open();
+  session.ask(UNREADABLE);
+  asked[0].fail(new Error('offline'));
+  await settled();
+  const earlier = last(store).id;
+  session.ask('Cut both ends at 30\u00b0');
+  const newer = last(store).id;
+  assert.equal(last(store).state, 'suggested');
+
+  session.retry(earlier);
+  asked[1].answer({ reply: 'Done.', ops: SADDLE });
+  await settled();
+  const states = Object.fromEntries(store.get().talk.map(t => [t.id, t.state]));
+  assert.deepEqual(states, { [earlier]: 'suggested', [newer]: 'dropped' });
+
+  session.apply(earlier);
+  assert.equal(store.get().job.left.type, 'saddle');
+  assert.equal(store.get().job.right.type, 'saddle', 'the 30\u00b0 ends from the other suggestion are not applied');
+});
+
+test('an answer that comes in while a newer suggestion is open replaces it', async () => {
+  const { store, session, asked } = open();
+  session.ask(UNREADABLE);
+  asked[0].fail(new Error('offline'));
+  await settled();
+  const earlier = last(store).id;
+  session.ask('Cut both ends at 30\u00b0');
+  session.retry(earlier);
+  // The last entry is not the one working, so there is room to ask again.
+  session.ask('make the holes 16 mm');
+  const newest = last(store).id;
+  assert.equal(last(store).state, 'suggested');
+
+  asked[1].answer({ reply: 'Done.', ops: SADDLE });
+  await settled();
+  assert.deepEqual(store.get().talk.filter(t => t.state === 'suggested').map(t => t.id), [earlier]);
+  assert.equal(store.get().talk.find(t => t.id === newest).state, 'dropped');
+  assert.equal(store.get().proposal.left.type, 'saddle');
+});
+
+test('an edit right after undo or redo is its own undo step', () => {
+  const { store } = open({ tab: 'tube' });
+  store.editTube({ length: 400 });
+  store.undo();
+  store.editTube({ length: 500 });
+  assert.equal(store.canUndo(), true);
+  store.undo();
+  assert.equal(store.get().job.tube.length, 340);
+
+  store.editTube({ length: 400 });
+  store.undo();
+  store.redo();
+  store.editTube({ length: 500 });
+  store.undo();
+  assert.equal(store.get().job.tube.length, 400);
+});
+
+test('the first edit to another part can be undone', () => {
+  const { store } = open({ tab: 'tube' });
+  store.editTube({ length: 400 });
+  store.copyJob();
+  store.editTube({ length: 450 });
+  assert.equal(store.canUndo(), true);
+  store.undo();
+  assert.equal(store.get().job.tube.length, 400);
+});
+
 test('Claude is told what was asked before and whether it was applied', () => {
   const { session, store, asked } = open();
   session.ask('Cut both ends at 30\u00b0');

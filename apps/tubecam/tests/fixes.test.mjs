@@ -37,15 +37,53 @@ test('Critical #1: chuckKeepOut blocks cuts entering the chuck keep-out zone', (
   assert.ok(plan.checks.some(c => c.level === 'error' && /chuck keep-out/i.test(c.text)));
 });
 
-test('Critical #2: emits G54 and omits unconditional G92.1 to preserve operator X/rotary zeros', () => {
+/**
+ * G92 offsets left on the controller after a program, given those the operator had set.
+ * Follows only what moves them: absolute moves, the probe, G92 and G92.1.
+ */
+function offsetsAfter(lines, start) {
+  const off = { X: 0, Z: 0, A: 0, ...start };
+  const at = { X: 0, Z: 0, A: 0 };
+  for (const line of lines.filter(l => !l.startsWith('('))) {
+    const [code] = line.split(' ');
+    const words = [...line.matchAll(/\b([XZA])(-?\d+(?:\.\d+)?)/g)].map(([, axis, value]) => [axis, Number(value)]);
+    if (line === 'G92.1') for (const axis of Object.keys(off)) off[axis] = 0;
+    else if (code === 'G92') for (const [axis, value] of words) off[axis] = at[axis] - value;
+    else if (code === 'G38.2') at.Z = -37.25; // where the switch closes
+    else if (code === 'G0' || code === 'G1') for (const [axis, value] of words) at[axis] = value + off[axis];
+  }
+  return Object.fromEntries(Object.entries(off).map(([axis, v]) => [axis, Math.round(v * 1e6) / 1e6 || 0]));
+}
+
+test('Critical #2: emits G54, and touch-off clears only its own Z offset, keeping X/rotary zeros', () => {
   const noTouch = gcodeLines(defaultJob(), { ...defaultMachine(), head: { ...defaultMachine().head, touchOff: false } });
   assert.ok(noTouch.includes('G54'));
-  assert.ok(!noTouch.includes('G92.1'), 'must not emit G92.1 when touch-off is disabled');
+  assert.ok(!noTouch.some(l => l.startsWith('G92')), 'no G92 of any kind without touch-off');
 
   const withTouch = gcodeLines(defaultJob(), defaultMachine());
   assert.ok(withTouch.includes('G54'));
-  assert.ok(!withTouch.includes('G92.1'), 'must not emit G92.1 which wipes X/rotary offsets');
   assert.ok(withTouch.some(l => /G54/.test(l) && l.startsWith('(')));
+  // Offsets the operator set with G92 X0 A0 before the run come through it unchanged.
+  assert.deepEqual(offsetsAfter(withTouch, { X: 812.5, A: -30 }), { X: 812.5, Z: 0, A: -30 });
+  assert.deepEqual(offsetsAfter(withTouch, {}), { X: 0, Z: 0, A: 0 });
+  assert.equal(withTouch.at(-1), 'M30');
+});
+
+test('end cuts are an error only where they meet', () => {
+  const tube = { ...defaultJob().tube, od: 60, wall: 3, length: 100 };
+  const miter = turn => ({ ...newEnd('miter'), angle: 45, turn });
+  const meet = changes => createPlan(job(changes), defaultMachine()).checks
+    .filter(c => /end cuts/.test(c.text)).map(c => c.level);
+
+  // Parallel miters leave 40 mm of tube all the way round, though each one reaches 60 mm in.
+  assert.deepEqual(meet({ tube, left: miter(0), right: miter(180) }), []);
+  assert.deepEqual(meet({ tube: { ...tube, shape: 'rect', width: 60, height: 40, corner: 6, length: 70 }, left: miter(0), right: miter(180) }), []);
+  // Miters leaning towards each other.
+  assert.deepEqual(meet({ tube, left: miter(0), right: miter(0) }), ['error']);
+  assert.deepEqual(meet({ tube, left: miter(0), right: miter(90) }), ['error']);
+  // Less than a cut's width of tube left between them.
+  assert.deepEqual(meet({ tube: { ...tube, length: 120.5 }, left: miter(0), right: miter(0) }), ['error']);
+  assert.deepEqual(meet({ tube: { ...tube, length: 125 }, left: miter(0), right: miter(0) }), []);
 });
 
 test('High #3: overlapping and out-of-bounds openings are blocking errors', () => {

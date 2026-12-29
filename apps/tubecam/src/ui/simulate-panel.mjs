@@ -43,9 +43,10 @@ export function SimulatePanel({ player }) {
     return [...byCut.values()];
   }, [plan]);
 
-  if (!duration) return html`<div class="panel"><${Notice} level="info">There is nothing to cut yet. Give an end a cut, or add an opening.</${Notice}></div>`;
-
+  // The player learns about a new plan only after this renders, so its duration
+  // can still be the last part's. Ask the plan itself whether there is anything.
   const at = sampleSteps(plan.steps, time);
+  if (!duration || !at) return html`<div class="panel"><${Notice} level="info">There is nothing to cut yet. Give an end a cut, or add an opening.</${Notice}></div>`;
   const done = time >= duration;
   const cut = plan.cuts[at.step.op];
   const show = (mm, digits = units === 'in' ? 3 : 1) => toShown(mm, units).toFixed(digits);
