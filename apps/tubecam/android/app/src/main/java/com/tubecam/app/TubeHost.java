@@ -80,9 +80,11 @@ public class TubeHost {
     @JavascriptInterface
     public boolean saveFile(String name, String text) {
         String safe = name.replaceAll("[^A-Za-z0-9._-]", "-");
+        // Android MediaStore appends ".txt" onto ".cnc"/".nc" when MIME_TYPE is text/plain.
+        String mime = safe.toLowerCase(Locale.ROOT).endsWith(".txt") ? "text/plain" : "application/octet-stream";
         ContentValues values = new ContentValues();
         values.put(MediaStore.Downloads.DISPLAY_NAME, safe);
-        values.put(MediaStore.Downloads.MIME_TYPE, "text/plain");
+        values.put(MediaStore.Downloads.MIME_TYPE, mime);
         values.put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/TubeCAM");
         ContentResolver resolver = context.getContentResolver();
         Uri uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
