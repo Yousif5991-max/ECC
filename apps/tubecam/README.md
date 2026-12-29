@@ -89,7 +89,7 @@ $$h_i = \left((h_{i-1} \oplus b_i) \times \text{0x01000193}\right) \bmod 2^{32}$
 | `EG Heavy 6 kW (6 m)` | Starfire `SF-2300S` | `6 kW` | Miter bevel `B` | `6000 mm` | `200 mm` | `.cnc` + `-setup.txt` |
 | `EG FSCUT/TubesT 3 kW` | FSCUT / CypCut | `3 kW` | Miter bevel `B` | `6000 mm` | `150 mm` | `.nc` + `-fscut.json` |
 
-## + Release History (`main @ 6d5242c8`)
+## + Release History (`main @ 7c3a6534`)
 
 | PR | Commit | Highlights | Tests | Status |
 | :--- | :--- | :--- | :--- | :--- |
@@ -99,6 +99,8 @@ $$h_i = \left((h_{i-1} \oplus b_i) \times \text{0x01000193}\right) \bmod 2^{32}$
 | #7 | `7d4695ab` | Egypt 6 m presets, `20×20` / `50×25` / `60×30` sizes, bilingual EN/AR setup sheet, Excel CSV cut list | 100 | Merged |
 | #8 | `aa68c359` | Dual controller (Starfire `.cnc` + FSCUT `.nc` + JSON manifest), `analytical-v1` physics, kernel & twin contracts | 101 | Merged |
 | #9 | `6d5242c8` | Real offline Three.js `STLLoader` for digital-twin `meshSlots` (front/rear chuck, head, steady rest, enclosure) | 103 | Merged |
+| #10 | `7c3a6534` | FSCUT explicit `G04` dwell gate & cross-gas `N2` vs `O2` pressure check | 105 | Merged |
+| #11 | `ecf44d84` | Visual `SigmaTUBE SW x SolidWorks` README, vector SVGs, KaTeX equations & interactive `datasheet.html` | 105 | Merged |
 
 ## + Quick Start (PC & Android)
 
@@ -128,4 +130,13 @@ node build.mjs --with-occt
 | `src/state` | App state, storage migration/sanitization, undo/redo, and Android `TubeHost` bridge |
 | `src/ui` | Mobile-first 5-tab UI (`Tube`, `Cuts`, `Ask`, `Simulate`, `G-code`), 5-axis DRO, Egypt presets & STL pickers |
 | `android` | Hardened Gradle/WebView APK shell serving local `assets/` + `occt/` over `https://appassets.androidplatform.net/` |
-| `docs` | Interactive [`datasheet.html`](./docs/datasheet.html), [`STARFIRE_SHOP_FLOOR_CHECKLIST.md`](./docs/STARFIRE_SHOP_FLOOR_CHECKLIST.md), and SVG assets |
+| `docs` | Interactive [`datasheet.html`](./docs/datasheet.html), [`ARCHITECTURE.md`](./docs/ARCHITECTURE.md), [`STARFIRE_SHOP_FLOOR_CHECKLIST.md`](./docs/STARFIRE_SHOP_FLOOR_CHECKLIST.md), and SVG assets |
+| `skills` | Reusable agent skill: [`skills/tubecam-cam/SKILL.md`](./skills/tubecam-cam/SKILL.md) |
+
+## + Governance & Resources
+
+- [`CHANGELOG.md`](./CHANGELOG.md) — release history & verified commit log
+- [`CONTRIBUTING.md`](./CONTRIBUTING.md) — local setup, safety rules & adding new controller profiles
+- [`LICENSE`](./LICENSE) — MIT License
+- [`docs/ARCHITECTURE.md`](./docs/ARCHITECTURE.md) — safety-gate state machine & extension contracts
+- [`skills/tubecam-cam/SKILL.md`](./skills/tubecam-cam/SKILL.md) — agent skill for automated coding/audit workflows

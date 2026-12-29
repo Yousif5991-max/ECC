@@ -155,7 +155,7 @@ export function validateMachineBounds(plan) {
     errors.push(err('invalid-fscut-dwell', 'machine', 'FSCUT / CypCut requires an explicit pierce dwell. Select G04 P or G04 X in Machine settings.'));
   }
   if (!post) {
-    errors.push(err('invalid-controller', 'machine', `Only Starfire CNC is supported (got "${machine.controller}").`));
+    errors.push(err('invalid-controller', 'machine', `Unsupported controller (expected starfire or fscut, got "${machine.controller}").`));
   } else if (!post.allowedRotaries.includes(machine.rotaryWord)) {
     errors.push(err('invalid-rotary-word', 'machine', `Starfire 5-axis rotary axis must be ${post.allowedRotaries.join(' or ')} (not ${machine.rotaryWord}).`));
   }
