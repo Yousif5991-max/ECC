@@ -16,17 +16,21 @@ function Machine() {
   const [{ machine }, store] = useStore();
   const set = patch => store.editMachine(patch);
   const field = (key, label, min, max, more) => html`<${NumberField} label=${label} value=${machine[key] ?? 0} min=${min} max=${max} onChange=${v => set({ [key]: v })} ...${more} />`;
-  const post = CONTROLLERS.starfire;
+  const post = CONTROLLERS[machine.controller] ?? CONTROLLERS.starfire;
   const word = machine.rotaryWord;
   const sf = { ...defaultMachine().starfire, ...machine.starfire };
   const setSf = patch => set({ starfire: { ...sf, ...patch } });
   return html`
-    <${Notice} level="info">Configured for a <strong>5-axis fiber-laser tube cutter</strong> (X/Y/Z linear head, B bevel axis, ${word} rotary chuck) with <strong>Starfire CNC</strong>.</${Notice}>
+    <${Notice} level="info">Configured for a <strong>5-axis fiber-laser tube cutter</strong> (X/Y/Z linear head, B bevel axis, ${word} rotary chuck) with <strong>${machine.controller === 'fscut' ? 'FSCUT / CypCut' : 'Starfire CNC'}</strong>.</${Notice}>
+    <h3>Controller Post</h3>
+    <${Choice} label="Controller family" value=${machine.controller ?? 'starfire'}
+      onChange=${controller => set({ controller, laserOn: '', laserOff: '' })}
+      options=${[{ value: 'starfire', label: 'Starfire (.cnc)' }, { value: 'fscut', label: 'FSCUT / CypCut (.nc)' }]} />
     <h3>Egypt Shop-Floor Presets (6 m bar)</h3>
     <div class="actions" style="flex-wrap:wrap;gap:6px;margin-bottom:8px">
       ${EGYPT_MACHINE_PRESETS.map(preset => html`<button type="button" class="button" key=${preset.id} title=${preset.note}
         onClick=${() => {
-          set({ ...preset.patch, starfire: { ...sf, ...preset.patch.starfire } });
+          set({ ...preset.patch, starfire: { ...sf, ...(preset.patch.starfire ?? {}) } });
           store.toast(`Applied ${preset.label}. Verify M-codes with laser OFF.`);
         }}>${preset.label}</button>`)}
     </div>

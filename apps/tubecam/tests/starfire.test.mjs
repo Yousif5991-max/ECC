@@ -77,7 +77,7 @@ function parseCutMoves(lines, word = 'A') {
 }
 
 test('Starfire-only 5-axis fiber laser metadata and defaults are registered cleanly', () => {
-  assert.deepEqual(Object.keys(CONTROLLERS), ['starfire']);
+  assert.deepEqual(Object.keys(CONTROLLERS), ['starfire', 'fscut']);
   assert.equal(CONTROLLERS.starfire.extension, 'cnc');
   assert.equal(CONTROLLERS.starfire.on, 'M07');
   assert.equal(CONTROLLERS.starfire.off, 'M08');

@@ -231,7 +231,8 @@ test('challenger: createStore resists prototype pollution and host recovers from
   assert.equal(isStorageFallback(), false);
 });
 
-test('challenger: only Starfire controller is registered in CONTROLLERS', () => {
-  assert.deepEqual(Object.keys(CONTROLLERS), ['starfire']);
+test('challenger: only Starfire and FSCUT controllers are registered in CONTROLLERS', () => {
+  assert.deepEqual(Object.keys(CONTROLLERS), ['starfire', 'fscut']);
   assert.equal(CONTROLLERS.starfire.extension, 'cnc');
+  assert.equal(CONTROLLERS.fscut.extension, 'nc');
 });

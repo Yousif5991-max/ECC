@@ -9,6 +9,10 @@ import { buildPlayback, samplePlayback, stepBlock } from '../src/engine/playback
 import { detectCadFormat, importCadFile } from '../src/engine/cad-import.mjs';
 import { buildCutListCsv, estimateQuote, nestJobs } from '../src/engine/nesting.mjs';
 import { buildSetupSheet, programChecksum } from '../src/engine/quality.mjs';
+import { FSCUT_MANIFEST_SCHEMA, buildFscutManifest } from '../src/engine/fscut-manifest.mjs';
+import { estimateCutPhysics } from '../src/engine/process-physics.mjs';
+import { KERNEL_REGISTRY, resolveKernelSpec } from '../src/engine/kernel-contract.mjs';
+import { checkTwinClearance, createMachineTwinSpec, estimateMoveTimeSec } from '../src/engine/digital-twin.mjs';
 
 test('Phase A: closed-loop playback parses actual Starfire .cnc and detects collisions', () => {
   const job = { ...defaultJob(), left: { ...newEnd('miter'), angle: 35 }, right: newEnd('straight') };
@@ -129,7 +133,7 @@ test('Egypt market presets, 6 m stock sizes, and Excel CSV cut list export', () 
     };
     const plan = createPlan(safeJob, machine);
     const out = emitSafeGcode(plan);
-    assert.equal(out.extension, 'cnc');
+    assert.equal(out.extension, preset.patch.controller === 'fscut' ? 'nc' : 'cnc');
     assert.equal(out.validation.ok, true, `${preset.id} failed validation`);
     assert.equal(machine.travelX, 6000);
   }
@@ -141,4 +145,40 @@ test('Egypt market presets, 6 m stock sizes, and Excel CSV cut list export', () 
   assert.equal(rows.length, 3);
   assert.match(rows[0], /Profile,Material,Bar #/);
   assert.match(rows[1], /"Gate, ""Post"" A"/);
+});
+
+test('FSCUT manifest, analytical laser physics estimator, kernel contract, and machine digital twin', () => {
+  const fscutMachine = { ...defaultMachine(), controller: 'fscut', laserPowerKw: 3, bevelMode: 'normal', chuckKeepOut: 0 };
+  const plan = createPlan(defaultJob(), fscutMachine);
+  const out = emitSafeGcode(plan);
+  assert.equal(out.extension, 'nc');
+  assert.match(out.text, /\bM03\b/);
+  assert.match(out.text, /\bM05\b/);
+
+  const manifest = JSON.parse(buildFscutManifest(plan, out.text));
+  assert.equal(manifest.schema, FSCUT_MANIFEST_SCHEMA);
+  assert.equal(manifest.controller, 'fscut');
+  assert.equal(manifest.checksumCrc32Fnv, programChecksum(out.text));
+  assert.ok(manifest.layers.length >= 6);
+
+  const physOk = estimateCutPhysics(plan);
+  assert.equal(physOk.model, 'analytical-v1 (not CFD/FEA)');
+  assert.ok(physOk.heatInputJmm > 0 && physOk.wallEnergyJmm2 > 0);
+
+  const badPlan = { ...plan, process: { ...plan.process, feed: 500, pierceDelay: 0.05, assistGas: 'O2', gasPressureBar: 3.0 } };
+  const physBad = estimateCutPhysics(badPlan);
+  assert.equal(physBad.drossRisk, 'high');
+  assert.equal(physBad.pierceRisk, 'high');
+  assert.ok(physBad.hints.length >= 2);
+
+  assert.equal(resolveKernelSpec(['step', 'iges']).id, 'occt-wasm');
+  assert.equal(resolveKernelSpec(['booleanOps', 'filletChamfer']).id, 'occt-native');
+  assert.equal(resolveKernelSpec(['sldprt']).id, 'parasolid');
+  assert.ok(KERNEL_REGISTRY['occt-wasm'].capabilities.step);
+
+  const twin = createMachineTwinSpec({ ...defaultMachine(), chuckKeepOut: 120, headRadius: 25, bevelLimit: 45 });
+  assert.equal(twin.meshSlots.frontChuck, null);
+  assert.equal(checkTwinClearance({ x: 300, y: 0, b: 20 }, twin, 800).ok, true);
+  assert.equal(checkTwinClearance({ x: 125, y: 0, b: 45 }, twin, 800).ok, false);
+  assert.ok(estimateMoveTimeSec(100, 10000, 8000) > 0.5);
 });

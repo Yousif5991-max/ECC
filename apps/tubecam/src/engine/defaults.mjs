@@ -19,6 +19,17 @@ export const CONTROLLERS = {
     dwell: true,
     setup: [],
   },
+  fscut: {
+    name: 'FSCUT / CypCut (TubesT .nc)',
+    extension: 'nc',
+    rotary: 'A',
+    allowedRotaries: ['A', 'C'],
+    probe: 'G38.2',
+    on: 'M03',
+    off: 'M05',
+    dwell: true,
+    setup: [],
+  },
 };
 
 let serial = 0;
@@ -72,6 +83,21 @@ export const EGYPT_MACHINE_PRESETS = [
       travelX: 6000,
       chuckKeepOut: 200,
       starfire: { model: 'SF-2300S', feedMode: 'G94', dwellMode: 'G04P', endCode: 'M30', kerfCancel: true, g17: true },
+    },
+  },
+  {
+    id: 'egypt-fscut-3kw',
+    label: 'EG FSCUT/TubesT 3 kW',
+    note: 'CypCut / FSCUT .nc + JSON cut-layer manifest (6 m)',
+    patch: {
+      controller: 'fscut',
+      laserPowerKw: 3,
+      bevelMode: 'normal',
+      bevelLimit: 45,
+      travelX: 6000,
+      chuckKeepOut: 150,
+      laserOn: '',
+      laserOff: '',
     },
   },
 ];
