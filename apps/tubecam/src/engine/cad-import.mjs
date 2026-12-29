@@ -262,3 +262,41 @@ export function importCadFile(filename, text) {
     error: 'Unsupported CAD format. Import an ASCII STEP (.step/.stp) or IGES (.igs/.iges) file.',
   };
 }
+
+/**
+ * Async CAD importer: prefers the REAL OpenCascade WASM kernel (`occt-import-js`)
+ * when available in Node/Desktop/hosted-WASM environments, and falls back cleanly
+ * to the pure-JS ASCII estimator on thin offline WebViews.
+ */
+export async function importCadFileAsync(filename, textOrBytes, options = {}) {
+  const text = typeof textOrBytes === 'string'
+    ? textOrBytes
+    : new TextDecoder().decode(textOrBytes instanceof Uint8Array ? textOrBytes : new Uint8Array(textOrBytes));
+  const fmt = detectCadFormat(filename, text);
+  if (fmt === 'solidworks') {
+    return {
+      ok: false,
+      format: 'solidworks',
+      kernel: 'none',
+      error: 'SolidWorks native files (.sldprt/.sldasm) are proprietary binary formats and cannot be parsed offline. In SolidWorks, export File -> Save As -> STEP AP214/AP242 (.step), then import it here.',
+    };
+  }
+  const lower = String(filename).toLowerCase();
+  const effectiveFmt = fmt !== 'unknown' ? fmt : (lower.endsWith('.brep') ? 'brep' : 'unknown');
+  if (effectiveFmt === 'step' || effectiveFmt === 'iges' || effectiveFmt === 'brep') {
+    if (options.useOcct !== false) {
+      try {
+        const { parseWithOcct } = await import('./occt-kernel.mjs');
+        const occtRes = await parseWithOcct(textOrBytes, effectiveFmt, filename, options);
+        if (occtRes.ok) return occtRes;
+      } catch {
+        // Fall through to pure-JS ASCII fallback if WASM is not present.
+      }
+    }
+    if (effectiveFmt !== 'brep') {
+      const fb = importCadFile(filename, text);
+      return { ...fb, kernel: 'js-fallback' };
+    }
+  }
+  return { ...importCadFile(filename, text), kernel: 'none' };
+}

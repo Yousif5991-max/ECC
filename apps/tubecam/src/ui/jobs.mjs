@@ -1,7 +1,7 @@
 /** Parts list, STEP/IGES CAD import, 1D stock-bar nesting, and indicative quoting. */
 
 import { useId, useMemo, useRef, useState } from 'preact/hooks';
-import { importCadFile } from '../engine/cad-import.mjs';
+import { importCadFileAsync } from '../engine/cad-import.mjs';
 import { estimateQuote, nestJobs } from '../engine/nesting.mjs';
 import { bare, tubeSummary } from '../state/format.mjs';
 import { IconButton, Notice, NumberField } from './controls.mjs';
@@ -26,18 +26,19 @@ export function Jobs() {
     const file = e.currentTarget.files?.[0];
     e.currentTarget.value = '';
     if (!file) return;
-    const text = await file.text();
-    const res = importCadFile(file.name, text);
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    const res = await importCadFileAsync(file.name, bytes);
     if (!res.ok) {
       setImportMsg({ level: 'error', text: res.error });
       return;
     }
     const existing = store.get().jobs;
-    store.set({ jobs: [res.job, ...existing] });
-    store.openJob(res.job.id);
+    const importedJobs = Array.isArray(res.parts) && res.parts.length ? res.parts.map(p => p.job) : [res.job];
+    store.set({ jobs: [...importedJobs, ...existing] });
+    store.openJob(importedJobs[0].id);
     setImportMsg({
-      level: 'warn',
-      text: `Imported ${res.format.toUpperCase()}: ${tubeSummary(res.job.tube, units)} × ${bare(res.job.tube.length, units)} ${units}, ${res.detectedHoles} holes. ${res.warnings[0] ?? ''}`,
+      level: res.kernel === 'occt' ? 'info' : 'warn',
+      text: `Imported ${res.format.toUpperCase()} (${res.kernel === 'occt' ? 'OpenCascade B-rep' : 'JS fallback'}): ${importedJobs.length} part(s), ${tubeSummary(importedJobs[0].tube, units)} × ${bare(importedJobs[0].tube.length, units)} ${units}. ${res.warnings[0] ?? ''}`,
     });
   };
 
