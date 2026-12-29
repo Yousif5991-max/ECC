@@ -287,32 +287,32 @@
         </div>
         <div class="space-y-2.5 text-xs">
           <div>
-            <div class="flex justify-between font-mono mb-1"><span>occt-import-js.wasm</span><span>7.60 MB → 3.41 MB</span></div>
+            <div class="flex justify-between font-mono mb-1"><span>occt-import-js.wasm</span><span>7.60 MB → 3.41 MB (85.8%)</span></div>
             <div class="w-full h-2.5 rounded bg-[var(--background)] overflow-hidden border border-[var(--border)]">
-              <div class="h-full bg-[#E03110]" style="width:83%"></div>
+              <div class="h-full bg-[#E03110]" style="width:85.8%"></div>
             </div>
           </div>
           <div>
-            <div class="flex justify-between font-mono mb-1"><span>index.html (App + Three.js + Fonts)</span><span>1.44 MB → 0.48 MB</span></div>
+            <div class="flex justify-between font-mono mb-1"><span>index.html (App + Three.js + Fonts)</span><span>1.44 MB → 0.48 MB (12.1%)</span></div>
             <div class="w-full h-2.5 rounded bg-[var(--background)] overflow-hidden border border-[var(--border)]">
-              <div class="h-full bg-[#2B6CB0]" style="width:15%"></div>
+              <div class="h-full bg-[#2B6CB0]" style="width:12.1%"></div>
             </div>
           </div>
           <div>
-            <div class="flex justify-between font-mono mb-1"><span>occt-import-js.js + licenses</span><span>151 KB → 54 KB</span></div>
+            <div class="flex justify-between font-mono mb-1"><span>occt-import-js.js + licenses</span><span>151 KB → 53 KB (1.3%)</span></div>
             <div class="w-full h-2.5 rounded bg-[var(--background)] overflow-hidden border border-[var(--border)]">
-              <div class="h-full bg-[#F25C19]" style="width:4%"></div>
+              <div class="h-full bg-[#F25C19]" style="width:1.3%"></div>
             </div>
           </div>
           <div>
-            <div class="flex justify-between font-mono mb-1"><span>Android DEX + Resources</span><span>~26 KB</span></div>
+            <div class="flex justify-between font-mono mb-1"><span>Android DEX + resources</span><span>27 KB (0.7%)</span></div>
             <div class="w-full h-2.5 rounded bg-[var(--background)] overflow-hidden border border-[var(--border)]">
-              <div class="h-full bg-[#64748b]" style="width:2%"></div>
+              <div class="h-full bg-[#64748b]" style="width:0.7%"></div>
             </div>
           </div>
         </div>
         <p class="text-xs text-[var(--muted-foreground)] pt-1 border-t border-[var(--border)]">
-          Total uncompressed payload: <strong>~9.20 MB</strong>. Pure CAM math &amp; safety code is ~50 KB; OpenCascade WASM accounts for 83% of the APK.
+          Total uncompressed payload: <strong>9.23 MB</strong> (3.80 MiB zip). Pure CAM math &amp; safety code is ~50 KB; OpenCascade WASM accounts for 85.8% of the APK.
         </p>
       </div>
     </section>
@@ -350,7 +350,7 @@
         <text x="783" y="40" text-anchor="middle" fill="#fff" font-family="ui-monospace, monospace" font-size="11" font-weight="700">800 mm</text>
         <text x="30" y="70" fill="#DA291C" font-family="ui-monospace, monospace" font-size="11">Chuck 150</text>
         <text x="450" y="70" text-anchor="middle" fill="#64748b" font-family="ui-monospace, monospace" font-size="11">Yield: 93.3% used (5600 / 6000 mm)</text>
-        <text x="870" y="70" text-anchor="end" fill="#64748b" font-family="ui-monospace, monospace" font-size="11">Remnant ~230 mm</text>
+        <text x="870" y="70" text-anchor="end" fill="#64748b" font-family="ui-monospace, monospace" font-size="11">Remnant 230 mm</text>
       </svg>
     </div>
   </section>
@@ -381,9 +381,9 @@
         </div>
 
         <div class="p-3 rounded border border-[var(--border)] bg-[var(--background)] space-y-1">
-          <div class="font-bold text-[#DA291C] uppercase tracking-wider text-[11px]">3 · Inverse-Time Feedrate (G93)</div>
-          <div class="eq text-base text-[var(--foreground)] py-1"><var>F</var><sub>G93</sub> = <var>F<sub>s</sub></var> / &radic;(&Delta;<var>X</var><sup>2</sup> + (<var>R</var>&Delta;<var>A</var>)<sup>2</sup> + &Delta;<var>Y</var><sup>2</sup> + &Delta;<var>Z</var><sup>2</sup> + (<var>L<sub>h</sub></var>&Delta;<var>B</var>)<sup>2</sup>)</div>
-          <p class="text-[var(--muted-foreground)]">Keeps surface laser speed <var>F<sub>s</sub></var> constant across simultaneous X/Y/Z/A/B moves.</p>
+          <div class="font-bold text-[#DA291C] uppercase tracking-wider text-[11px]">3 · Feedrate Compensation (G93 &amp; G94)</div>
+          <div class="eq text-base text-[var(--foreground)] py-1"><var>F</var><sub>G93</sub> = <var>F<sub>s</sub></var> / <var>d</var>, &nbsp; <var>F</var><sub>G94</sub> = <var>F<sub>s</sub></var> &middot; <var>d</var><sub>prog</sub> / <var>d</var></div>
+          <p class="text-[var(--muted-foreground)]">Matches <code>gcode.mjs</code>: <var>d</var> = surface arc length, <var>d</var><sub>prog</sub> = Euclidean delta across emitted X/Y/A/B/Z.</p>
         </div>
 
         <div class="p-3 rounded border border-[var(--border)] bg-[var(--background)] space-y-1">

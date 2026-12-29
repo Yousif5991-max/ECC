@@ -38,7 +38,7 @@ xychart-beta
   line [10000, 7417, 6000, 3800, 3400, 3200, 2800]
 ```
 
-*(Series order top→bottom on thick walls: `6 kW`, `3 kW`, `2 kW`, `1 kW`. Stainless 304 `N2` and Aluminium 6061 `N2` curves up to `80,000 mm/min` are interactive in `docs/datasheet.html`.)*
+*(Series order top→bottom: `6 kW`, `3 kW`, `2 kW`, `1 kW`; note `6 kW` and `3 kW` overlap at `4–6 mm`: `3400, 3200, 2800 mm/min`. Stainless 304 `N2` and Aluminium 6061 `N2` curves up to `80,000 mm/min` are interactive in `docs/datasheet.html`.)*
 
 ## + Core 5-Axis Kinematics & Safety Equations
 
@@ -50,9 +50,9 @@ $$X(\theta) = X_0 + R \sin(\theta)\tan(\alpha), \qquad B(\theta) = \pm\alpha \co
 
 $$X(\theta) = \frac{\sqrt{R_m^2 - (R_t \sin\theta + e)^2}}{\sin(\phi)}$$
 
-**3. Inverse-Time Feedrate (`G93`)** — keeps surface speed $F_s$ constant across simultaneous `X/Y/Z/A/B` motion:
+**3. Feedrate Compensation (`G93` Inverse-Time & `G94` Combined-Axis)** — matches `gcode.mjs` (`d` = surface arc length, `d_prog` = Euclidean word delta across emitted `X/Y/A/B/Z`):
 
-$$F_{G93} = \frac{F_s}{\sqrt{\Delta X^2 + (R\Delta A)^2 + \Delta Y^2 + \Delta Z^2 + (L_h \Delta B)^2}}$$
+$$F_{G93} = \frac{F_s}{d}\;[\text{min}^{-1}], \qquad F_{G94} = \frac{F_s \cdot \sqrt{\Delta X^2 + \Delta Y^2 + \Delta A_{\text{out}}^2 + \Delta B^2 + \Delta Z^2}}{d}$$
 
 **4. Software Kerf Offset (`G40` active)** — audited `Ø14.0 mm` hole (`k = 0.16 mm`) → `R = 6.9206 mm` vs. `6.9200 mm` target (`0.6 µm` error):
 
