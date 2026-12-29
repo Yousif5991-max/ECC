@@ -83,7 +83,10 @@ export class TubeView {
     this.renderer.setClearColor(0, 0);
 
     this.scene = new Scene();
-    this.scene.environment = studioLight(this.renderer);
+    this.scene.environment = null;
+    this.envFrame = 0;
+    this.envTimer = 0;
+    this.disposed = false;
     const sun = new DirectionalLight(0xffffff, 0.9);
     sun.position.set(80, 260, 200);
     this.scene.add(sun);
@@ -144,6 +147,17 @@ export class TubeView {
     this.controls.zoomSpeed = 0.9;
     this.controls.addEventListener('change', this.#invalidate);
     this.controls.addEventListener('start', () => { this.tween = null; });
+    // Defer synchronous PMREM cubemap generation until after first paint.
+    this.envFrame = requestAnimationFrame(() => {
+      this.envFrame = 0;
+      if (this.disposed) return;
+      this.envTimer = setTimeout(() => {
+        this.envTimer = 0;
+        if (this.disposed) return;
+        this.scene.environment = studioLight(this.renderer);
+        this.#invalidate();
+      }, 0);
+    });
   }
 
   #tubeGroup() {
@@ -782,7 +796,11 @@ export class TubeView {
   }
 
   dispose() {
+    this.disposed = true;
     cancelAnimationFrame(this.queued);
+    cancelAnimationFrame(this.envFrame);
+    clearTimeout(this.envTimer);
+    this.scene.environment?.dispose();
     this.controls.dispose();
     this.renderer.dispose();
   }

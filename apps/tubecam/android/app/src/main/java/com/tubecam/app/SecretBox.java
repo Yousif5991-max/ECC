@@ -3,15 +3,19 @@ package com.tubecam.app;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.security.keystore.KeyGenParameterSpec;
+import android.security.keystore.KeyPermanentlyInvalidatedException;
 import android.security.keystore.KeyProperties;
 import android.util.Base64;
 import android.util.Log;
 
+import java.nio.BufferUnderflowException;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.security.KeyStore;
 
+import javax.crypto.BadPaddingException;
 import javax.crypto.Cipher;
+import javax.crypto.IllegalBlockSizeException;
 import javax.crypto.KeyGenerator;
 import javax.crypto.SecretKey;
 import javax.crypto.spec.GCMParameterSpec;
@@ -36,7 +40,9 @@ class SecretBox {
         String stored = prefs.getString(name, null);
         if (stored == null) return "";
         try {
-            ByteBuffer data = ByteBuffer.wrap(Base64.decode(stored, Base64.NO_WRAP));
+            byte[] decoded = Base64.decode(stored, Base64.NO_WRAP);
+            if (decoded.length <= IV_BYTES) throw new IllegalArgumentException("Truncated secret");
+            ByteBuffer data = ByteBuffer.wrap(decoded);
             byte[] iv = new byte[IV_BYTES];
             data.get(iv);
             byte[] sealed = new byte[data.remaining()];
@@ -44,9 +50,14 @@ class SecretBox {
             Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
             cipher.init(Cipher.DECRYPT_MODE, key(), new GCMParameterSpec(128, iv));
             return new String(cipher.doFinal(sealed), StandardCharsets.UTF_8);
-        } catch (Exception e) {
-            Log.w(TAG, "A stored secret could not be read and was removed", e);
+        } catch (BadPaddingException | IllegalBlockSizeException
+                 | IllegalArgumentException | BufferUnderflowException | KeyPermanentlyInvalidatedException e) {
+            Log.w(TAG, "A stored secret could not be decrypted and was removed", e);
             prefs.edit().remove(name).apply();
+            return "";
+        } catch (Exception e) {
+            // Preserve the encrypted value on transient Keystore failures.
+            Log.w(TAG, "A stored secret could not be read temporarily", e);
             return "";
         }
     }

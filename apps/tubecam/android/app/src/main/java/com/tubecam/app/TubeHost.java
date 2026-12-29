@@ -25,6 +25,7 @@ import java.net.SocketTimeoutException;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.util.Iterator;
+import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
@@ -134,15 +135,28 @@ public class TubeHost {
         HttpURLConnection connection = null;
         try {
             URL target = new URL(url);
-            if (!"https".equals(target.getProtocol()) && !"http".equals(target.getProtocol())) {
+            String protocol = target.getProtocol() == null ? "" : target.getProtocol().toLowerCase(Locale.ROOT);
+            String host = target.getHost() == null ? "" : target.getHost().toLowerCase(Locale.ROOT);
+            if (!"https".equals(protocol) && !"http".equals(protocol)) {
                 reply(id, 0, "", "network: only http and https are allowed");
                 return;
             }
+            if (host.isEmpty() || target.getUserInfo() != null) {
+                reply(id, 0, "", "network: invalid endpoint URL");
+                return;
+            }
+            // Plain HTTP is permitted only for local/LAN shop-floor AI servers.
+            if ("http".equals(protocol) && !isLocalHost(host)) {
+                reply(id, 0, "", "network: https is required for remote endpoints");
+                return;
+            }
+            int safeTimeout = Math.max(1_000, Math.min(timeoutMs, 120_000));
             connection = (HttpURLConnection) target.openConnection();
             open.put(id, connection);
+            connection.setInstanceFollowRedirects(false);
             connection.setRequestMethod(method);
-            connection.setConnectTimeout(Math.min(timeoutMs, 20_000));
-            connection.setReadTimeout(timeoutMs);
+            connection.setConnectTimeout(Math.min(safeTimeout, 20_000));
+            connection.setReadTimeout(safeTimeout);
             JSONObject headers = new JSONObject(headersJson);
             for (Iterator<String> keys = headers.keys(); keys.hasNext(); ) {
                 String key = keys.next();
@@ -166,6 +180,33 @@ public class TubeHost {
         } finally {
             if (connection != null) connection.disconnect();
         }
+    }
+
+    private static boolean isLocalHost(String rawHost) {
+        String host = rawHost;
+        if (host.startsWith("[") && host.endsWith("]")) host = host.substring(1, host.length() - 1);
+        if ("localhost".equals(host) || host.endsWith(".localhost") || host.endsWith(".local")) return true;
+        if ("::1".equals(host) || "0:0:0:0:0:0:0:1".equals(host)) return true;
+        if (host.contains(":")) {
+            return host.startsWith("fc") || host.startsWith("fd")
+                || host.startsWith("fe8") || host.startsWith("fe9")
+                || host.startsWith("fea") || host.startsWith("feb");
+        }
+        String[] parts = host.split("\\.", -1);
+        if (parts.length != 4) return false;
+        int[] octets = new int[4];
+        for (int i = 0; i < 4; i++) {
+            try {
+                octets[i] = Integer.parseInt(parts[i]);
+            } catch (NumberFormatException e) {
+                return false;
+            }
+            if (octets[i] < 0 || octets[i] > 255) return false;
+        }
+        int a = octets[0];
+        int b = octets[1];
+        return a == 127 || a == 10 || (a == 192 && b == 168)
+            || (a == 172 && b >= 16 && b <= 31) || (a == 169 && b == 254);
     }
 
     private static String read(InputStream stream) throws java.io.IOException {
