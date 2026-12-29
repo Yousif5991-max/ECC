@@ -41,7 +41,11 @@ export function estimateCutPhysics(plan) {
     hints.push('Low energy density; risk of incomplete cut-through — slow feed or check focus.');
   }
 
-  if (gas === 'N2' && pressure < baseline.gasPressureBar * 0.75) {
+  const pressureBaselineSupported = gas === baseline.assistGas;
+  if (!pressureBaselineSupported) {
+    hints.push(`No ${gas} pressure baseline for ${job.tube.material} in this cut table; check the machine's ${gas} cut chart.`);
+  }
+  if (gas === 'N2' && pressureBaselineSupported && pressure < baseline.gasPressureBar * 0.75) {
     drossScore += 2;
     hints.push(`N2 pressure (${pressure} bar) is low for ${job.tube.material}; raise toward ${baseline.gasPressureBar} bar to prevent burr.`);
   }
@@ -72,7 +76,7 @@ export function estimateCutPhysics(plan) {
     heatInputJmm: Math.round(heatInputJmm * 10) / 10,
     wallEnergyJmm2: Math.round(wallEnergyJmm2 * 10) / 10,
     heatRatio: Math.round(heatRatio * 100) / 100,
-    drossRisk: level(drossScore),
+    drossRisk: !pressureBaselineSupported && drossScore < 2 ? 'unknown' : level(drossScore),
     pierceRisk: level(pierceScore),
     hints,
   };

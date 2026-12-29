@@ -24,13 +24,15 @@ function Machine() {
     <${Notice} level="info">Configured for a <strong>5-axis fiber-laser tube cutter</strong> (X/Y/Z linear head, B bevel axis, ${word} rotary chuck) with <strong>${machine.controller === 'fscut' ? 'FSCUT / CypCut' : 'Starfire CNC'}</strong>.</${Notice}>
     <h3>Controller Post</h3>
     <${Choice} label="Controller family" value=${machine.controller ?? 'starfire'}
-      onChange=${controller => set({ controller, laserOn: '', laserOff: '' })}
+      onChange=${controller => set({ controller, laserOn: '', laserOff: '', ...(controller === 'fscut' && sf.dwellMode === 'internal' ? { starfire: { ...sf, dwellMode: 'G04P' } } : {}) })}
       options=${[{ value: 'starfire', label: 'Starfire (.cnc)' }, { value: 'fscut', label: 'FSCUT / CypCut (.nc)' }]} />
     <h3>Egypt Shop-Floor Presets (6 m bar)</h3>
     <div class="actions" style="flex-wrap:wrap;gap:6px;margin-bottom:8px">
       ${EGYPT_MACHINE_PRESETS.map(preset => html`<button type="button" class="button" key=${preset.id} title=${preset.note}
         onClick=${() => {
-          set({ ...preset.patch, starfire: { ...sf, ...(preset.patch.starfire ?? {}) } });
+          const nextSf = { ...sf, ...(preset.patch.starfire ?? {}) };
+          if ((preset.patch.controller ?? machine.controller) === 'fscut' && nextSf.dwellMode === 'internal') nextSf.dwellMode = 'G04P';
+          set({ ...preset.patch, starfire: nextSf });
           store.toast(`Applied ${preset.label}. Verify M-codes with laser OFF.`);
         }}>${preset.label}</button>`)}
     </div>
@@ -42,7 +44,7 @@ function Machine() {
     <${Choice} label="Feed mode" value=${sf.feedMode} onChange=${feedMode => setSf({ feedMode })}
       options=${[{ value: 'G94', label: 'G94 (units/min)' }, { value: 'G93', label: 'G93 (inverse time)' }]} />
     <${Choice} label="Pierce dwell" value=${sf.dwellMode} onChange=${dwellMode => setSf({ dwellMode })}
-      options=${[{ value: 'G04P', label: 'G04 P' }, { value: 'G04X', label: 'G04 X' }, { value: 'internal', label: 'Internal (M07)' }]} />
+      options=${[{ value: 'G04P', label: 'G04 P' }, { value: 'G04X', label: 'G04 X' }, { value: 'internal', label: 'Internal (M07)' }].filter(o => machine.controller !== 'fscut' || o.value !== 'internal' || sf.dwellMode === 'internal')} />
     <${Choice} label="Program end" value=${sf.endCode} onChange=${endCode => setSf({ endCode })}
       options=${[{ value: 'M30', label: 'M30 (rewind)' }, { value: 'M02', label: 'M02 (end)' }]} />
     <div class="rows">
